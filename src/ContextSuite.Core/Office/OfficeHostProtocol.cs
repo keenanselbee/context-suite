@@ -18,8 +18,8 @@ public static class OfficeHostProtocol
         string format, string calculation, long sourceBytes, string sourceSha256)
     {
         if (exitCode != 0 || requestId == Guid.Empty || bytes.Length is <= 0 or > MaximumReplyBytes ||
-            format is not ("docx" or "xlsx" or "pptx") ||
-            (format == "xlsx" ? calculation is not ("cached" or "recalculate") : calculation != "none") ||
+            !OfficeFormatPolicy.Supported(format) ||
+            !OfficeFormatPolicy.ValidCalculation(format, calculation) ||
             sourceBytes is <= 0 or > MaximumSourceBytes || !Hash(sourceSha256))
             throw new InvalidDataException("Office owner did not complete a valid request.");
         try
@@ -56,7 +56,7 @@ public static class OfficeHostProtocol
 
     public static void ValidateWorkbookIdentity(string format, long bytes, string? sha256)
     {
-        if (format == "xlsx" ? bytes is <= 0 or > MaximumWorkbookBytes || !Hash(sha256) : bytes != 0 || sha256 is not null)
+        if (OfficeFormatPolicy.Spreadsheet(format) ? bytes is <= 0 or > MaximumWorkbookBytes || !Hash(sha256) : bytes != 0 || sha256 is not null)
             throw new InvalidDataException("Missing or invalid calculated workbook identity.");
     }
 

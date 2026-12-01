@@ -21,13 +21,25 @@ internal static class OfficeConversionContracts
         var confirmed = plan.Confirm();
         check(confirmed.Plan.Settings == settings && confirmed.Plan.BatchId == plan.BatchId && !Directory.Exists(root),
             "Office plan: confirmation retains settings and identity without file or profile writes");
-        foreach (var invalid in new[] { source with { ItemId = Guid.Empty }, source with { Format = "docm" }, source with { Format = "odt" },
+        foreach (var invalid in new[] { source with { ItemId = Guid.Empty }, source with { Format = "docm" }, source with { Format = "ott" },
             source with { Path = "relative.docx" }, source with { Calculation = "cached" }, sheet with { Calculation = "none" },
             sheet with { Calculation = "" }, source with { FileBytes = 0 }, source with { FileBytes = OfficeHostProtocol.MaximumSourceBytes + 1 },
             source with { Sha256 = new string('G', 64) } })
             Reject(() => OfficeConversionPlan.Create(plan.BatchId, [invalid], settings), "invalid source or unspecified calculation");
         OfficeConversionPlan.Create(plan.BatchId, [sheet with { Calculation = "recalculate" }], settings).Confirm();
         check(true, "Office plan: explicit recalculation remains available without selecting a customer default");
+        foreach (var format in new[] { "odt", "ods", "odp" })
+        {
+            var odf = source with { Format = format, Path = Path.ChangeExtension(source.Path, format), Calculation = format == "ods" ? "cached" : "none" };
+            var odfPlan = OfficeConversionPlan.Create(plan.BatchId, [odf], settings).Confirm();
+            check(odfPlan.Plan.Output.Mode == OutputMode.SiblingCopy, "OpenDocument plan: mandatory PDF copy for " + format);
+            if (format == "ods")
+            {
+                Reject(() => OfficeConversionPlan.Create(plan.BatchId, [odf with { Calculation = "none" }], settings), "ODS missing explicit calculation");
+                OfficeConversionPlan.Create(plan.BatchId, [odf with { Calculation = "recalculate" }], settings).Confirm();
+                check(true, "OpenDocument plan: explicit ODS recalculation");
+            }
+        }
         Reject(() => OfficeConversionPlan.Create(Guid.Empty, [source], settings), "empty batch identity");
         Reject(() => OfficeConversionPlan.Create(plan.BatchId, [], settings), "empty selection");
         Reject(() => (plan with { Sources = default }).Confirm(), "uninitialized selection");

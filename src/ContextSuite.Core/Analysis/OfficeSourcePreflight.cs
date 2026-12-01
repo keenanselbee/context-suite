@@ -6,6 +6,20 @@ namespace ContextSuite.Core.Analysis;
 public sealed record OfficeSourcePreflight(FileAnalysis Analysis, string? FormatId, string? Refusal,
     ExcelStoredDateInspection? StoredDates = null, WordBodyFontInspection? WordFonts = null)
 {
+    public static async Task<OfficeSourcePreflight> InspectAsync(string path, Stream input, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!input.CanRead || !input.CanSeek) throw new ArgumentException("Use a readable, seekable source lease.", nameof(input));
+        input.Position = 0;
+        var bytes = new byte[(int)Math.Min(input.Length, HeaderAnalyzer.MaximumBytes)];
+        await input.ReadExactlyAsync(bytes, cancellationToken);
+        var analysis = await DocumentAnalysis.AddPackageAsync(HeaderAnalyzer.Analyze(path, bytes, input.Length), input, cancellationToken);
+        if (analysis.Identity.FormatId is not ("odt" or "ods" or "odp"))
+            return await InspectOpenXmlAsync(path, input, cancellationToken);
+        var inspected = await OpenDocumentConversionInspection.ReadAsync(input, cancellationToken);
+        return new(analysis, inspected.Format, inspected.Refusal);
+    }
+
     public static async Task<OfficeSourcePreflight> InspectOpenXmlAsync(string path, Stream input,
         CancellationToken cancellationToken)
     {

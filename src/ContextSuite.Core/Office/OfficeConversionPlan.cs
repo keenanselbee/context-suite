@@ -12,8 +12,8 @@ public sealed record OfficeConversionSource(Guid ItemId, string Path, string For
 {
     public void Validate()
     {
-        if (ItemId == Guid.Empty || !PdfFileProbe.ValidPath(Path) || Format is not ("docx" or "xlsx" or "pptx") ||
-            (Format == "xlsx" ? Calculation is not ("cached" or "recalculate") : Calculation != "none") ||
+        if (ItemId == Guid.Empty || !PdfFileProbe.ValidPath(Path) || !OfficeFormatPolicy.Supported(Format) ||
+            !OfficeFormatPolicy.ValidCalculation(Format, Calculation) ||
             FileBytes is <= 0 or > OfficeHostProtocol.MaximumSourceBytes || Sha256 is not { Length: 64 } || !Sha256.All(char.IsAsciiHexDigit))
             throw new InvalidDataException("Invalid Office source or explicit export policy.");
     }

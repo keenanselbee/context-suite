@@ -10,12 +10,16 @@ internal static class OfficeWorkContracts
         var work = new OfficeExportWork(item, @"C:\owned\office-" + item.ToString("N"),
             "ContextSuite.Office.Evaluation." + item.ToString("N"), "docx", "none", 100, hash);
         var command = new WorkerCommand(1, request, "office-export", OfficeWork: work);
-        foreach (var (format, calculation) in new[] { ("docx", "none"), ("xlsx", "cached"), ("xlsx", "recalculate"), ("pptx", "none") })
+        foreach (var (format, calculation) in new[] { ("docx", "none"), ("xlsx", "cached"), ("xlsx", "recalculate"), ("pptx", "none"),
+            ("odt", "none"), ("ods", "cached"), ("ods", "recalculate"), ("odp", "none") })
         {
             var current = command with { OfficeWork = work with { Format = format, Calculation = calculation } };
             var restored = JsonSerializer.Deserialize<WorkerCommand>(JsonSerializer.Serialize(current))!;
             restored.Validate();
             check(restored == current, "Office work round trip: " + format + "/" + calculation);
+            check(restored.OfficeWork!.SourcePath.EndsWith("source." + format, StringComparison.Ordinal) &&
+                restored.OfficeWork.WorkbookPath.EndsWith(format == "ods" ? "calculated.ods" : "calculated.xlsx", StringComparison.Ordinal),
+                "Office work: source and validation snapshot retain their native format");
         }
         foreach (var invalid in new[] { work with { ItemId = Guid.Empty }, work with { Format = "docm" },
             work with { Calculation = "cached" }, work with { Format = "xlsx", Calculation = "none" },

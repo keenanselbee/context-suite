@@ -1,8 +1,8 @@
 OpenDocument To PDF
 ==================
 
-Status: accepted implementation goal, 2026-12-01. Implementation and verification
-are pending. This goal adds ordinary ODT, ODS, and ODP inputs to the existing
+Status: core admission and transport implemented, 2026-12-01. Engine integration
+and workflow verification are pending. This goal adds ordinary ODT, ODS, and ODP inputs to the existing
 Convert > PDF command under [decision 0022](decisions/0022-opendocument-pdf.md).
 
 
@@ -69,3 +69,19 @@ Acceptance
 - Keep task scratch under a unique local-only `.codex-temp` run. Retain concise
   evidence and necessary active inputs; clean only verified task-owned disposable
   outputs after successful checks and process shutdown.
+
+
+Core Milestone, 2026-12-01
+-------------------------
+
+The bounded ODF admission reader and typed Office contracts now distinguish the
+three ordinary formats, require explicit ODS calculation policy, and bind a native
+ODS validation snapshot. Independent cell-value inspection detects changed saved
+values, missing formula caches, and formula errors. Explorer routing remains
+unchanged until actual-engine and publication acceptance.
+
+Local foundation verification passed 5,237 contracts. The focused OpenDocument
+and Office transport checks also passed. Evidence is local-only under
+`.codex-temp/odf-284e20b4` and `.codex-temp/ft-4ccac36fb977`; the latter removed its
+successful disposable fixtures. This is core-source evidence, not installation,
+native rendering, or remote CI acceptance.

@@ -9,13 +9,13 @@ public sealed record OfficeExportWork(Guid ItemId, string DirectoryPath, string 
 {
     [JsonIgnore] public string SourcePath => Path.Combine(DirectoryPath, "input", "source." + Format);
     [JsonIgnore] public string CandidatePath => Path.Combine(DirectoryPath, "output", "candidate.pdf");
-    [JsonIgnore] public string WorkbookPath => Path.Combine(DirectoryPath, "output", "calculated.xlsx");
+    [JsonIgnore] public string WorkbookPath => Path.Combine(DirectoryPath, "output", Format == "ods" ? "calculated.ods" : "calculated.xlsx");
     [JsonIgnore] public string EngineProfilePath => Path.Combine(DirectoryPath, "profile", "engine");
 
     public void Validate()
     {
-        if (ItemId == Guid.Empty || Format is not ("docx" or "xlsx" or "pptx") ||
-            (Format == "xlsx" ? Calculation is not ("cached" or "recalculate") : Calculation != "none") ||
+        if (ItemId == Guid.Empty || !OfficeFormatPolicy.Supported(Format) ||
+            !OfficeFormatPolicy.ValidCalculation(Format, Calculation) ||
             Policy != OfficeHostProtocol.Policy || SourceBytes is <= 0 or > OfficeHostProtocol.MaximumSourceBytes ||
             SourceSha256 is not { Length: 64 } || !SourceSha256.All(char.IsAsciiHexDigit) ||
             (ProfileName != "ContextSuite.Office." + ItemId.ToString("N") &&

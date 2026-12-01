@@ -12,6 +12,19 @@ using ContextSuite.Runtime;
 using ContextSuite.Core.ContractTests;
 using ContextSuite.Core.Settings;
 
+if (args is ["--opendocument"])
+{
+    var checks = 0;
+    void CheckOpenDocument(bool passed, string message)
+    { if (!passed) throw new InvalidDataException(message); checks++; Console.WriteLine("PASS: " + message); }
+    await OpenDocumentConversionContracts.RunAsync(CheckOpenDocument);
+    await OpenDocumentWorkbookContracts.RunAsync(CheckOpenDocument);
+    OfficeHostContracts.Run(CheckOpenDocument);
+    OfficeWorkContracts.Run(CheckOpenDocument);
+    Console.WriteLine($"Passed {checks} OpenDocument admission and Office transport checks.");
+    return 0;
+}
+
 if (args is ["--optimization-presets", var presetsRoot, var presetsWorker, var presetsFixtures])
 {
     var checks = 0;
@@ -946,6 +959,8 @@ try
     await OnUiThreadAsync(() => AnalysisViewContracts.RunAsync(Path.Combine(args[0], "analysis-window"), Check));
     await ImageHeaderContracts.RunAsync(args[0], Check);
     await DocumentAnalysisContracts.RunAsync(args[0], Check);
+    await OpenDocumentConversionContracts.RunAsync(Check);
+    await OpenDocumentWorkbookContracts.RunAsync(Check);
     OfficeHostContracts.Run(Check);
     OfficeWorkContracts.Run(Check);
     OfficeFailureContracts.Run(Check);
