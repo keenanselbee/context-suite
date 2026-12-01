@@ -233,8 +233,9 @@ exceptions. Do not expand scope merely because an upstream engine supports more.
 
 The [roadmap](roadmap.md) records remaining priorities and release gates;
 the accepted [OpenDocument PDF goal](opendocument-pdf-goal.md) adds bounded
-ODT/ODS/ODP inputs to Convert > PDF without adding another UI surface. Implementation
-and verification are pending; recognition does not yet enable these conversions.
+ODT/ODS/ODP inputs to Convert > PDF without adding another UI surface. Source
+implementation and bounded local acceptance are complete; release and installation
+remain separate, and recognition alone does not authorize unsupported variants.
 [implementation history](product-implementation-history.md) preserves earlier
 vertical-slice ordering. Each addition needs demonstrated use cases, independent
 validation, and its required acceptance before advertised support expands.

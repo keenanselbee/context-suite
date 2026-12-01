@@ -26,7 +26,7 @@ available to Analyze and receives an actionable conversion refusal.
 Acceptance And Status
 ---------------------
 
-Implementation and verification are pending in the
-[OpenDocument PDF goal](../opendocument-pdf-goal.md). Enable the three inputs only
-after bounded admission, actual-engine export, and application publication checks.
+Source implementation and bounded local verification are complete in the
+[OpenDocument PDF goal](../opendocument-pdf-goal.md), including actual-engine export,
+application publication, spreadsheet policies and presentation visibility.
 Installation and release acceptance remain separate from this source change.

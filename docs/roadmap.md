@@ -21,6 +21,11 @@ a claim that every variant or release environment is accepted. The
 [capability matrix](launch-capability-matrix.md) and owning designs define supported
 operations, fidelity limits, and refusals.
 
+The [OpenDocument PDF addition](opendocument-pdf-goal.md) is implemented and locally
+verified for bounded ordinary ODT/ODS/ODP files. It reuses Convert > PDF, mandatory
+copies and the existing necessary prompts. Packaging and installed availability
+remain separate from this source milestone.
+
 
 Remaining Priorities
 --------------------

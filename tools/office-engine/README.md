@@ -8,7 +8,16 @@ for current build boundaries and [the free transition](../../docs/free-access-go
 for candidate status. Preserve existing profile/network opt-in requirements;
 free admission does not relax isolation or fidelity gates.
 
-These tools evaluate the independently pinned LibreOffice Windows x64 package
+The current [OpenDocument PDF goal](../../docs/opendocument-pdf-goal.md) adds
+bounded ODT/ODS/ODP conversion through the existing application workflow.
+`Test-OpenDocumentPdf.py` verifies a task-staged worker and retained native/runtime
+identities before exercising mixed selections, spreadsheet policies, presentation
+visibility, publication and interruption. It requires `--disposable-profiles`,
+keeps its evidence, and does not build or install the application.
+`Test-OfficeHostRevision.py` checks that an authored host update stays separate
+from the unchanged runtime archive and its immutable reduction recipe.
+
+The historical evaluation tools below evaluate the independently pinned LibreOffice Windows x64 package
 using three small, passive fixtures authored in this repository. They do not
 enable an Office command or add a production dependency. See the
 [evidence and remaining gates](../../docs/office-engine-evaluation.md).

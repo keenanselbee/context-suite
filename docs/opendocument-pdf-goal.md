@@ -1,8 +1,9 @@
 OpenDocument To PDF
 ==================
 
-Status: core admission and transport implemented, 2026-12-01. Engine integration
-and workflow verification are pending. This goal adds ordinary ODT, ODS, and ODP inputs to the existing
+Status: source implementation and local actual-worker acceptance complete,
+2026-12-01. Release and installation remain separate. This goal adds ordinary
+ODT, ODS, and ODP inputs to the existing
 Convert > PDF command under [decision 0022](decisions/0022-opendocument-pdf.md).
 
 
@@ -85,3 +86,89 @@ and Office transport checks also passed. Evidence is local-only under
 `.codex-temp/odf-284e20b4` and `.codex-temp/ft-4ccac36fb977`; the latter removed its
 successful disposable fixtures. This is core-source evidence, not installation,
 native rendering, or remote CI acceptance.
+
+
+Bounded Conversion Contract
+---------------------------
+
+Admission requires an ordinary stored first `mimetype`, agreeing manifest and
+body, safe package paths, and complete inspection of supported XML. The existing
+ZIP32 reader limits each inspected member to 256 KiB and total expanded inspected
+data to 1 MiB; compressed source size alone does not establish eligibility.
+Only internal PNG/JPEG images are admitted. Templates, flat XML, embedded objects,
+signatures/encryption, scripts/forms, DDE/external data, tracked changes, unsupported
+extensions and unreviewed formulas receive refusals. This is a passive subset,
+not universal ODF support or a general rendering-fidelity guarantee.
+
+ODS keeps the existing explicit calculation choice. Saved-values mode compares
+typed cell values against the renderer's independently inspected ODS snapshot;
+missing caches or changed values prevent publication. It cannot promise that
+the renderer will preserve every stale cache. Recalculate activates a bounded
+temporary spreadsheet view and dispatches one fixed hard-calculation command,
+waiting for its successful completion. Formula errors prevent publication. No
+source formula or original document is rewritten, and external data is refused.
+
+ODP visibility comes from content automatic drawing-page styles, matching the
+pinned importer. Unverified direct visibility and parent-style inheritance are
+refused. After export, the inspected visible-slide count must match the independent
+PDF readers before publication. Speaker notes and hidden slides are excluded.
+
+The authored host revision is recorded separately from the unchanged pinned
+LibreOffice runtime archive and reduction recipe. `hostRevision` binds the new
+executable/source identities to that runtime; it does not claim the new host was
+present in the historical archive. Engine staging continues to require all exact
+runtime members, source pins and notices.
+
+Reproduction uses the current built worker in a separate scratch payload, with
+the selected Office host/runtime and existing PDF engines. After building the
+worker and contract harness, run:
+
+```powershell
+python -B tools/office-engine/Test-OpenDocumentPdf.py `
+  --worker '<task scratch worker>/ContextSuite.Worker.exe' `
+  --evidence '<new repository .codex-temp evidence directory>' `
+  --disposable-profiles
+```
+
+The runner verifies input identities, uses disposable native profiles, and retains
+results, source hashes, PDF outputs and cleanup evidence. It neither installs nor
+registers Context Suite. Native failure diagnosis is available through the PDF
+contract harness's `--opendocument-native` entry point for authored scratch inputs;
+native diagnostics stay in explicitly selected local test evidence.
+
+
+Integration Acceptance, 2026-12-01
+---------------------------------
+
+The final replay passed 37 actual-worker checks and verified removal of all 17
+disposable native profiles, with empty document contexts and a stopped worker.
+It exercised mixed ODF/OOXML/image selection, collision-safe mandatory copies,
+current formula caches, stale caches from two producer identities, explicit
+recalculation, formula-error refusal, hidden slides/notes, external-content refusal,
+publication failure/retry, cancellation and native-export worker termination.
+All authored originals retained their exact bytes and modification times.
+
+Foundation verification passed 5,257 contracts. Focused admission/transport
+checks passed 525 contracts. Explorer verification
+passed 1,040 conversion and 182 optimization/Analyze availability checks. The
+host-revision checker passed 37 cases from a clean tracked-source snapshot with
+only the intended script changes; source-record checks passed 18 cases. Public
+production-source and repository documentation checks passed. These are local
+results; no remote CI, installation or release was performed for this goal.
+
+The tested host is SHA256
+`150F9FEB32C540792BFDF73A9BC5BB600736D36A0124BC1D9D264F0ABE823F49`,
+116,736 bytes. The unchanged runtime inventory remains SHA256
+`085E2D0DDE0B7F496FBE1E2562E410C569AD22CB44A6C4EA1C77DC0712690ED8`,
+2,348 files. Native/source identities and managed inputs are recorded in the
+runner receipt. Independent PDF text/page inspection and rendered sample review
+cover authored examples only; narrow spreadsheet columns still clip text as
+their saved layout dictates. Broader document-layout fidelity is not certified.
+
+Local-only evidence is retained in `.codex-temp/odf-284e20b4/run-09`, with the
+runner receipt at
+`.codex-temp/opendocument-pdf-runner/09cca193eafb4f3eb4a3fccca2d4d812`.
+The task root retains one reusable worker/runtime payload and bounded diagnostic
+runs for reproduction. Earlier failures distinguish host dispatch/visibility
+findings from harness fixes; they are not passing acceptance runs. Installed and
+reserved production payloads were used only as read-only engine inputs.

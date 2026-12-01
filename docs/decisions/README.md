@@ -83,7 +83,7 @@ Current Decisions
 Decision status describes the selected policy. Dated implementation and acceptance
 claims remain evidence of their checkpoints, not current payload status.
 
-- [0022: OpenDocument to PDF](0022-opendocument-pdf.md) - accepted ODT/ODS/ODP conversion goal; implementation and verification pending.
+- [0022: OpenDocument to PDF](0022-opendocument-pdf.md) - bounded ODT/ODS/ODP conversion implemented and locally verified; release and installation separate.
 - [0021: Free product and public implementation](0021-free-product-and-public-implementation.md) - current product/access and source boundary.
 - [0019: Broad file analysis and media expansion](0019-broad-file-analysis-and-media-expansion.md) - accepted scope; capability and acceptance details are in the owning designs and goal.
 - [0018: Context-menu utility and output preference](0018-context-menu-utility-and-output-preference.md) - implemented with owner acceptance; License surface superseded by 0021.

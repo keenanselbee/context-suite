@@ -304,7 +304,7 @@ budget with cancellation, not a guaranteed return time from every Windows driver
 | Eligible audio with optional probe | Container/codec evidence from bounded snapshot | Available stream, rate, channel, duration, bitrate and tag facts with limits | Execution separately inventories the complete admitted source |
 | PDF | Initial signature; optional complete bounded probe | Header version; optional pages, encryption and document inventories | Zero signature-field count does not certify unsigned content |
 | OOXML Word/Excel/PowerPoint | Agreeing package relationship, content type and XML family | Scoped package, sheet/slide, visibility, font-reference, workbook-setting, revision and relationship declarations | Grouped family identity does not admit templates or macro-enabled variants for conversion |
-| ODT/ODS/ODP | Agreeing MIME, manifest and content family | Available declarations, sheet/slide elements and declared encryption | Analysis required; OpenDocument conversion has not been selected |
+| ODT/ODS/ODP | Agreeing MIME, manifest and content family | Available declarations, sheet/slide elements and declared encryption | Analysis remains independent; [decision 0022](decisions/0022-opendocument-pdf.md) adds separately bounded PDF conversion |
 | Legacy DOC/XLS/PPT | Compound directory plus agreeing supported binary headers | Bounded version, size and encryption declarations | Legacy PDF conversion is deferred by the owner for first release |
 | JSON/XML/text | Bounded structure or strict encoding sample | Root/count facts for complete small JSON/XML; possible text encoding | No application semantics, DTD resolution or code execution |
 | ZIP/compound files | Container structures | Bounded directory/allocation declarations; selected package facts | No archive extraction |
@@ -435,9 +435,9 @@ Document transformations
 | DOCX > PDF | Separate PDF 1.7 copy per document; final text, tracked markup hidden; source revisions retained | Exact ordinary document content type and matching suffix; broader fields, comments, protection, fonts and pagination open |
 | XLSX > PDF | Separate PDF copy; owner-selected explicit saved-values or recalculation choice retained on retry; external data not refreshed | Known incorrect early-1900 dates, recognized DDE links/formulas, chartEx/external chart relationships and incomplete chart inspection blocked; four ordinary internal chart cases pass paired application/PDF replay with active-content restrictions retained; final acceptance remains open |
 | PPTX > PDF | Separate PDF copy; saved slide order, hidden slides and speaker notes excluded; positively identified zero-visible-slide decks stop before export | Unknown visibility is not treated as an empty deck; broader presentation/media/font/layout fidelity and visible acceptance open |
-| Mixed images and DOCX/XLSX/PPTX > PDF | One reviewed image PDF plus one separate copy per Office document under shared admission | Office documents do not become pages of the combined image PDF |
+| Mixed images and DOCX/XLSX/PPTX/ODT/ODS/ODP > PDF | One reviewed image PDF plus one separate copy per Office document under shared admission | Office documents do not become pages of the combined image PDF |
 | DOC/XLS/PPT; Office templates and macro-enabled variants | None in the current converter | Owner deferred conversion for first release on 2026-09-16; existing analysis remains |
-| ODT/ODS/ODP | No transformation selected | Keep required bounded analysis; adding PDF conversion needs a scope decision |
+| ODT/ODS/ODP > PDF | Separate validated PDF copy per ordinary document; explicit ODS calculation policy; visible ODP slides without notes | [Bounded source workflow and evidence](opendocument-pdf-goal.md); protected/signed/active/linked/tracked/embedded-object content and unsupported variants refused; release and installation separate |
 
 Images-to-PDF permits at most 128 MiB/16 million pixels per image and
 512 MiB/128 million pixels/4,096 pages per batch, with a 128 MiB output bound.

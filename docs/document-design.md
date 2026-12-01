@@ -310,7 +310,17 @@ and required Office transformations remain pending.
 - PDF optimization with declared preservation of text/vector/document features.
 - Word, Excel and PowerPoint to PDF with evaluated font/layout fidelity and dependencies.
 
-OpenDocument analysis remains required; OpenDocument-to-PDF has not been selected.
+Decision [0022](decisions/0022-opendocument-pdf.md) adds bounded ordinary ODT,
+ODS and ODP to the existing Convert > PDF action. The
+[OpenDocument goal](opendocument-pdf-goal.md) owns implementation evidence and
+remaining limits. Each document produces a separately validated PDF copy;
+replacement settings never authorize overwriting its original. ODS uses the
+existing saved-values/recalculation choice, with independent value validation;
+changed or missing saved values must refuse publication with clear guidance.
+ODP exports saved visible slides in order and excludes speaker notes. Protected,
+signed, active, linked, tracked, embedded-object and unsupported variants are
+refused before export. Templates and flat XML conversion remain outside scope.
+
 Excel PDF export also requires an explicit calculation policy. The
 [formula-cache experiment](excel-calculation-evaluation.md) shows that the
 candidate's default can retain stale saved results even in an automatic workbook.

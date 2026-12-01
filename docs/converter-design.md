@@ -212,6 +212,13 @@ and the [broad file support goal](broad-file-support-goal.md): common audio thro
 an explicit tested container/codec input/output matrix. Images-to-PDF, PDF
 pages-to-images and Word/Excel/PowerPoint-to-PDF are selected for launch; exact
 variants, engines and fidelity follow the [document design](document-design.md).
+The accepted [OpenDocument PDF workflow](opendocument-pdf-goal.md) extends this
+same direct action to bounded ordinary ODT, ODS and ODP documents. Keep one PDF
+copy per document, the existing spreadsheet choice and font review, coordinated
+progress/cancellation, compact problems, and quiet success. Do not add a planner
+or a document workspace. The goal distinguishes implemented source from verified
+engine behavior and release/installation acceptance.
+
 The later owner-approved [PDF-to-Word workflow](pdf-to-docx.md) adds best-effort
 editable DOCX copies for supported text PDFs; complex figures remain images.
 Neither expansion is implemented by the existing image adapters.
