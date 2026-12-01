@@ -232,6 +232,9 @@ All additions retain their format-specific safety limits and mandatory copy
 exceptions. Do not expand scope merely because an upstream engine supports more.
 
 The [roadmap](roadmap.md) records remaining priorities and release gates;
+the accepted [OpenDocument PDF goal](opendocument-pdf-goal.md) adds bounded
+ODT/ODS/ODP inputs to Convert > PDF without adding another UI surface. Implementation
+and verification are pending; recognition does not yet enable these conversions.
 [implementation history](product-implementation-history.md) preserves earlier
 vertical-slice ordering. Each addition needs demonstrated use cases, independent
 validation, and its required acceptance before advertised support expands.
