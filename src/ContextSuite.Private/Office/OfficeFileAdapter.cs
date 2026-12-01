@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using ContextSuite.Core.Analysis;
+using ContextSuite.Core.Images;
 using ContextSuite.Core.Office;
 using ContextSuite.Private.IO;
 
@@ -32,9 +33,12 @@ public static class OfficeFileAdapter
         var modified = File.GetLastWriteTimeUtc(work.SourcePath);
         if (source.Length != work.SourceBytes || Convert.ToHexString(await SHA256.HashDataAsync(source, token)) != work.SourceSha256.ToUpperInvariant())
             throw new InvalidDataException("Office source differs from its admitted identity.");
-        var admission = await OfficeSourcePreflight.InspectOpenXmlAsync(work.SourcePath, source, token);
+        var admission = await OfficeSourcePreflight.InspectAsync(work.SourcePath, source, token);
         if (admission.Refusal is not null || admission.FormatId != work.Format)
             throw new InvalidDataException(admission.Refusal ?? "Office source contents do not match the supported document variant.");
+        if (work.Format == "ods" && work.Calculation == "cached" &&
+            !(await OfficeWorkbookValidation.ReadValuesAsync(source, token)).CompleteFormulaCaches)
+            throw new ImageFailureException(ImageFailure.OfficeSavedValues);
         using var runtime = await OfficeRuntimeLease.OpenAsync(Path.Combine(packageDirectory, "ContextSuite.OfficeHost.exe"),
             Path.Combine(packageDirectory, "runtime"), Path.Combine(packageDirectory, "runtime-files.txt"), token);
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);

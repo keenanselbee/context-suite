@@ -43,7 +43,7 @@ inline bool CanConvertFilename(std::wstring_view name, unsigned target)
     if (is(L".ico")) return target == 0;
     if (is(L".gif")) return target == 0;
     if (is(L".tif") || is(L".tiff")) return target == 0 || target == 1 || target == 12;
-    if (is(L".docx") || is(L".xlsx") || is(L".pptx")) return target == 12;
+    if (is(L".docx") || is(L".xlsx") || is(L".pptx") || is(L".odt") || is(L".ods") || is(L".odp")) return target == 12;
     if (is(L".wem")) return target == 6;
     if (is(L".mp4") || is(L".mov") || is(L".webm") || is(L".mkv")) return target >= 6 && target <= 8;
     if (target < 6 || target > 11) return false;

@@ -5,6 +5,7 @@ changed. Build-time verification does not replace the worker's runtime leases.
 """
 
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -103,18 +104,78 @@ def identity(path, pin):
 def selection():
     record = json.loads((TOOLS / "payload-candidate.json").read_text(encoding="utf-8"))
     upstream = json.loads(SOURCE_RECORD.read_text(encoding="utf-8"))
+    policy = json.loads(REDUCTION_POLICY.read_bytes())
+    return validate_selection(record, upstream, policy, digest(REDUCTION_POLICY), digest(DERIVATION_TOOL))
+
+
+def validate_host_revision(record, upstream, base, policy_sha256):
+    """An authored host rebuild is separate from the immutable runtime archive.
+
+    archiveSha256 still identifies the retained LibreOffice runtime input, which
+    contains its historical host. Staging verifies/copies the selected replacement
+    host separately; a hostRevision never claims it was in that earlier archive.
+    """
+    host = record["host"]
+    if (set(host) != {"path", "bytes", "sha256", "sources"} or host["path"] != base["host"]["path"] or
+            type(host["bytes"]) is not int or host["bytes"] <= 0 or
+            not isinstance(host["sha256"], str) or re.fullmatch(r"[A-F0-9]{64}", host["sha256"]) is None or
+            not isinstance(host["sources"], list)):
+        raise ValueError("Invalid reviewed Office host identity.")
+    expected_paths = [source["path"] for source in base["host"]["sources"]]
+    paths = []
+    for source in host["sources"]:
+        if (not isinstance(source, dict) or set(source) != {"path", "sha256"} or
+                not isinstance(source["path"], str) or not isinstance(source["sha256"], str) or
+                re.fullmatch(r"[A-F0-9]{64}", source["sha256"]) is None):
+            raise ValueError("Invalid reviewed Office host source identity.")
+        paths.append(source["path"])
+    if paths != expected_paths:
+        raise ValueError("Office host revision changed its reviewed source membership.")
+    revision = upstream.get("hostRevision")
+    if revision is None:
+        if "hostRevision" in upstream or host != base["host"]:
+            raise ValueError("A changed Office host requires an explicit reviewed host revision.")
+        return
+    expected = {
+        "formatVersion": 1,
+        "baseHostSha256": base["host"]["sha256"],
+        "runtimeArchiveSha256": upstream["archiveSha256"],
+        "runtimeInventorySha256": upstream["inventorySha256"],
+        "reductionPolicySha256": policy_sha256,
+        "host": host,
+    }
+    if (not isinstance(revision, dict) or type(revision.get("formatVersion")) is not int or
+            revision != expected or host == base["host"] or host["sha256"] == base["host"]["sha256"]):
+        raise ValueError("Office host revision differs from its original host, runtime recipe, or current reviewed pins.")
+
+
+def validate_selection(record, upstream, policy, policy_sha256, derivation_tool_sha256):
+    # Kept independent of filesystem reads so authored contracts can exercise
+    # correspondence failures without editing a real pinned candidate or recipe.
     python_runtime(upstream)
     if (upstream["formatVersion"] != 1 or record["archiveSha256"] != upstream["archiveSha256"] or
             record["inventory"]["sha256"] != upstream["inventorySha256"] or
             upstream["host"] != {key: record["host"][key] for key in ("path", "bytes", "sha256")} or
             upstream["runtime"] != {"files": record["inventory"]["files"], "bytes": record["inventory"]["runtimeBytes"]}):
         raise ValueError("Office archive selection differs from the reviewed candidate.")
-    policy = json.loads(REDUCTION_POLICY.read_bytes())
-    base = policy["baseSelection"]
+    base = copy.deepcopy(policy["baseSelection"])
     # Keep the immutable reduction recipe bytes and its original path identities.
     # The production selection now resolves those same authored sources publicly.
     for item in base["host"]["sources"]:
         item["path"] = item["path"].removeprefix("proprietary/")
+    validate_host_revision(record, upstream, base, policy_sha256)
+    original = policy["baseSourceRecord"]
+    expected_source_keys = set(original) | ({"runtimeDerivation"} if "runtimeDerivation" in upstream else set())
+    if "hostRevision" in upstream:
+        expected_source_keys.add("hostRevision")
+    if set(upstream) != expected_source_keys:
+        raise ValueError("Office source record changed its reviewed field membership.")
+    for key in original:
+        if key not in ("archiveSha256", "inventorySha256", "runtime", "purpose", "derivation", "host") and upstream.get(key) != original[key]:
+            raise ValueError("Office reduction changed its original build/source identity: " + key)
+    for key in ("hostDependencies", "emptyDirectories"):
+        if record[key] != base[key]:
+            raise ValueError("Office reduction changed a retained host dependency.")
     derivation = upstream.get("runtimeDerivation")
     if derivation is None:
         if record["inventory"] != base["inventory"]:
@@ -124,20 +185,13 @@ def selection():
             "formatVersion": 1,
             "baseArchiveSha256": base["archiveSha256"],
             "baseInventorySha256": base["inventory"]["sha256"],
-            "policySha256": digest(REDUCTION_POLICY),
-            "toolSha256": digest(DERIVATION_TOOL),
+            "policySha256": policy_sha256,
+            "toolSha256": derivation_tool_sha256,
             "excludedFiles": policy["excludedFiles"],
             "retainedBinaryBytesUnchanged": True,
         }
         if derivation != expected:
             raise ValueError("Office runtime derivation differs from its reviewed recipe.")
-        original = policy["baseSourceRecord"]
-        for key in original:
-            if key not in ("archiveSha256", "inventorySha256", "runtime", "purpose", "derivation") and upstream.get(key) != original[key]:
-                raise ValueError("Office reduction changed its original build/source identity: " + key)
-        for key in ("host", "hostDependencies", "emptyDirectories"):
-            if record[key] != base[key]:
-                raise ValueError("Office reduction changed a retained host dependency.")
         removed_bytes = sum(item["bytes"] for item in policy["excludedFiles"])
         if (record["inventory"]["files"] != base["inventory"]["files"] - len(policy["excludedFiles"]) or
                 record["inventory"]["runtimeBytes"] != base["inventory"]["runtimeBytes"] - removed_bytes):

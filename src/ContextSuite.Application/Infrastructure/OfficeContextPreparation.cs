@@ -48,7 +48,7 @@ internal sealed class OfficeContextPreparation : IDisposable
             result._original = OpenFile(source, create: false);
             if (result._original.Length is <= 0 or > OfficeHostProtocol.MaximumSourceBytes)
                 throw new InvalidDataException("Office source size is outside the supported limit.");
-            var admission = await OfficeSourcePreflight.InspectOpenXmlAsync(source, result._original, token);
+            var admission = await OfficeSourcePreflight.InspectAsync(source, result._original, token);
             if (admission.Refusal is not null || admission.FormatId != format)
                 throw new InvalidDataException(admission.Refusal ?? "The document contents differ from the selected Office format.");
             result.WordFonts = admission.WordFonts;

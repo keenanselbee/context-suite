@@ -216,6 +216,9 @@ bool TestConversionAvailability(DllGetClassObjectFunction getClassObject, const 
     struct Case { std::vector<std::wstring> names; unsigned mask; bool directory = false; };
     const Case cases[] = {
         {{L"page.PDF"}, 3u | (1u << 13) | (1u << 17)}, {{L"document.docx"}, 1u << 12},
+        {{L"document.odt"}, 1u << 12}, {{L"sheet.ODS"}, 1u << 12}, {{L"slides.OdP"}, 1u << 12},
+        {{L"document.odt", L"sheet.xlsx", L"slides.odp"}, 1u << 12},
+        {{L"template.ott"}, 0u}, {{L"template.ots"}, 0u}, {{L"template.otp"}, 0u}, {{L"flat.fodt"}, 0u},
         {{L"image.png"}, (1u << 16) | (1u << 15) | (1u << 12) | 62u},
         {{L"image.JPEG"}, (1u << 16) | (1u << 15) | (1u << 12) | (63u & ~(1u << 1))},
         {{L"image.jfif"}, (1u << 16) | (1u << 15) | (1u << 12) | (63u & ~(1u << 1))},

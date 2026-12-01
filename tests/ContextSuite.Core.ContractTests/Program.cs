@@ -12,6 +12,12 @@ using ContextSuite.Runtime;
 using ContextSuite.Core.ContractTests;
 using ContextSuite.Core.Settings;
 
+if (args is ["--opendocument-workflow", var odfWorker, var odfEvidence])
+{
+    await OnUiThreadAsync(() => OpenDocumentPdfWorkflowContracts.RunAsync(odfWorker, odfEvidence));
+    return 0;
+}
+
 if (args is ["--opendocument"])
 {
     var checks = 0;

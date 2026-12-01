@@ -70,6 +70,13 @@ internal static class OfficeConversionContracts
         var unavailable = await executor.ExecuteAsync(confirmed, null, default);
         check(unavailable.Results.All(result => result.State == OperationState.Unsupported) && absent.ProcessId is null &&
             !Directory.Exists(contextRoot) && !Directory.Exists(publications), "Office execution: missing engines refuse before access, preparation or publication");
+        foreach (var format in new[] { "odt", "ods", "odp" })
+        {
+            var odf = source with { Format = format, Path = Path.ChangeExtension(source.Path, format), Calculation = format == "ods" ? "cached" : "none" };
+            var missing = await executor.ExecuteAsync(OfficeConversionPlan.Create(Guid.NewGuid(), [odf], settings).Confirm(), null, default);
+            check(missing.Results.Single().State == OperationState.Unsupported && absent.ProcessId is null &&
+                !Directory.Exists(contextRoot) && !Directory.Exists(publications), "OpenDocument missing engine creates no context or output: " + format);
+        }
         var blocked = await executor.ExecuteAdmittedAsync(confirmed, new(new(false, "The operation is temporarily unavailable."), plan.BatchId), null, default);
         check(blocked.Results.Count == 3 && blocked.Results.All(result => result.State == OperationState.Failed && result.Message == "The operation is temporarily unavailable.") &&
             !Directory.Exists(contextRoot), "Office execution: denied batch reports every document without native preparation");

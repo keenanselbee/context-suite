@@ -18,9 +18,18 @@ struct DocumentMethods {
     void (*destroy)(OfficeDocument*);
     int (*saveAs)(OfficeDocument*, const char*, const char*, const char*);
     int (*type)(OfficeDocument*);
-    void (*unusedRenderingMembers[10])();
+    void (*unusedRenderingMembers[9])();
+    void (*initializeForRendering)(OfficeDocument*, const char*);
     void (*registerCallback)(OfficeDocument*, void (*)(int, const char*, void*), void*);
+    void (*unusedInputMembers[2])();
+    void (*postCommand)(OfficeDocument*, const char*, const char*, bool);
+    void (*unusedSelectionAndViewportMembers[8])();
+    int (*createView)(OfficeDocument*);
+    void (*destroyView)(OfficeDocument*, int);
+    void (*setView)(OfficeDocument*, int);
+    int (*getView)(OfficeDocument*);
 };
+static_assert(sizeof(void*) == 8 && sizeof(DocumentMethods) == 240, "Pinned Windows x64 document ABI prefix");
 struct OfficeKit { OfficeMethods* methods; };
 struct OfficeDocument { DocumentMethods* methods; };
 
@@ -28,11 +37,33 @@ struct FontReports {
     std::vector<std::string> payloads;
     size_t bytes = 0;
     bool invalid = false;
+    bool calculationFinished = false;
+    bool calculationSucceeded = false;
 };
 
 void ReportFonts(int type, const char* payload, void* context) noexcept {
-    if (type != 57) return; // Pinned LOK_CALLBACK_FONTS_MISSING.
     auto& reports = *static_cast<FontReports*>(context);
+    if (type == 16) { // Pinned LOK_CALLBACK_UNO_COMMAND_RESULT.
+        // Only one fixed command is dispatched. Engine-generated JSON remains
+        // bounded; escaped text cannot match these complete property tokens.
+        try {
+            const auto size = payload ? strnlen_s(payload, 4097) : 0;
+            if (size == 0 || size > 4096) { reports.invalid = true; return; }
+            std::string result; bool quoted = false, escaped = false;
+            for (size_t index = 0; index < size; ++index) {
+                const char value = payload[index];
+                if (quoted || (value != ' ' && value != '\t' && value != '\r' && value != '\n')) result += value;
+                if (value == '"' && !escaped) quoted = !quoted;
+                escaped = value == '\\' && !escaped;
+            }
+            if (result.find("\"commandName\":\".uno:CalculateHard\"") == std::string::npos) return;
+            if (reports.calculationFinished) { reports.invalid = true; return; }
+            reports.calculationFinished = true;
+            reports.calculationSucceeded = result.find("\"success\":true") != std::string::npos;
+        } catch (...) { reports.invalid = true; }
+        return;
+    }
+    if (type != 57) return; // Pinned LOK_CALLBACK_FONTS_MISSING.
     const auto length = payload ? strnlen_s(payload, 16385) : 0;
     if (reports.invalid || reports.payloads.size() >= 4 || length == 0 || length > 16384 - reports.bytes) {
         reports.invalid = true; return;
@@ -83,11 +114,12 @@ bool (*inExecute)() = nullptr;
 bool (*onMainThread)() = nullptr;
 void CALLBACK WorkTimer(HWND, UINT, UINT_PTR timer, DWORD) {
     if (!inExecute()) return;
-    KillTimer(nullptr, timer);
+    (void)timer;
     work();
 }
 
-std::string Export(const fs::path& program, const fs::path& profile, const fs::path& source, const fs::path& output, int family) {
+std::string Export(const fs::path& program, const fs::path& profile, const fs::path& source, const fs::path& output,
+    int family, bool openDocumentSpreadsheet, bool recalculate) {
     Require(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS) != FALSE, "DLL search policy");
     Require(AddDllDirectory(program.c_str()) != nullptr, "Verified engine directory");
     Require(LoadLibraryExW((program / L"sal3.dll").c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS) != nullptr, "Engine runtime load");
@@ -110,18 +142,60 @@ std::string Export(const fs::path& program, const fs::path& profile, const fs::p
     bool destroyed = false, exported = false;
     FontReports fontReports;
     std::thread destroyer;
+    OfficeDocument* document = nullptr;
+    bool calculationRequested = false, finishing = false, working = false;
     work = [&] {
+        if (finishing || working) return;
+        working = true;
+        struct WorkGuard { bool& value; ~WorkGuard() { value = false; } } workGuard{working};
         try {
             Require(onMainThread(), "Engine main thread");
-            phase = "document loading";
-            const auto document = kit->methods->loadWithOptions(kit, FileUri(source).c_str(),
-                "Batch=true,EnableMacrosExecution=false,MacroSecurityLevel=3");
-            Require(document && document->methods && document->methods->bytes >= sizeof(DocumentMethods) &&
-                document->methods->destroy && document->methods->saveAs && document->methods->type && document->methods->registerCallback, "Document load");
-            struct DocumentGuard { OfficeDocument* value; ~DocumentGuard() { value->methods->destroy(value); } } documentGuard{document};
-            Require(document->methods->type(document) == family, "Document family");
-            document->methods->registerCallback(document, ReportFonts, &fontReports);
+            if (!document) {
+                phase = "document loading";
+                document = kit->methods->loadWithOptions(kit, FileUri(source).c_str(),
+                    "Batch=true,EnableMacrosExecution=false,MacroSecurityLevel=3");
+                Require(document && document->methods && document->methods->bytes >= sizeof(DocumentMethods) &&
+                    document->methods->destroy && document->methods->saveAs && document->methods->type &&
+                    document->methods->registerCallback && document->methods->postCommand, "Document load");
+                Require(document->methods->type(document) == family, "Document family");
+                if (openDocumentSpreadsheet && recalculate) {
+                    Require(document->methods->initializeForRendering && document->methods->createView &&
+                        document->methods->setView && document->methods->getView, "Spreadsheet view activation ABI");
+                    phase = "spreadsheet view activation";
+                    const int originalView = document->methods->getView(document);
+                    Require(originalView >= 0, "Original spreadsheet view");
+                    const int temporaryView = document->methods->createView(document);
+                    Require(temporaryView >= 0 && temporaryView != originalView, "Temporary spreadsheet view");
+                    // Setting an already-current view is a no-op in the pinned
+                    // engine. A real switch back establishes desktop activeFrame,
+                    // which the fixed CalculateHard dispatch needs to find Calc.
+                    document->methods->setView(document, originalView);
+                    // Retain the temporary view until component disposal rather
+                    // than risk changing the active frame by closing it here.
+                    // The pinned document destructor disposes the whole component.
+                    phase = "spreadsheet rendering initialization";
+                    document->methods->initializeForRendering(document, "{}");
+                }
+                document->methods->registerCallback(document, ReportFonts, &fontReports);
+            }
             Require(!fontReports.invalid, "Bounded renderer font reports");
+            if (openDocumentSpreadsheet && recalculate) {
+                if (!calculationRequested) {
+                    phase = "explicit OpenDocument recalculation";
+                    calculationRequested = true;
+                    document->methods->postCommand(document, ".uno:CalculateHard", "{}", true);
+                    Require(kit->methods->error && kit->methods->freeError, "Engine diagnostic ABI");
+                    char* error = kit->methods->error(kit);
+                    const bool dispatchFailed = error && strstr(error, "Failed to dispatch .uno:CalculateHard");
+                    if (error) kit->methods->freeError(error);
+                    Require(!dispatchFailed, "Explicit spreadsheet recalculation dispatch");
+                    return;
+                }
+                // Let the engine loop dispatch the fixed command and its completion.
+                // The outer sandbox deadline still bounds missing callbacks.
+                if (!fontReports.calculationFinished) return;
+                Require(fontReports.calculationSucceeded, "Explicit OpenDocument recalculation completion");
+            }
             const char* options = R"({"UseLosslessCompression":{"type":"boolean","value":"true"},"ReduceImageResolution":{"type":"boolean","value":"false"},"UseTaggedPDF":{"type":"boolean","value":"true"},"ExportBookmarks":{"type":"boolean","value":"true"},"ExportNotes":{"type":"boolean","value":"false"},"ExportNotesPages":{"type":"boolean","value":"false"},"ExportOnlyNotesPages":{"type":"boolean","value":"false"},"ExportHiddenSlides":{"type":"boolean","value":"false"},"SinglePageSheets":{"type":"boolean","value":"false"},"ExportFormFields":{"type":"boolean","value":"false"},"IsAddStream":{"type":"boolean","value":"false"},"EncryptFile":{"type":"boolean","value":"false"},"ExportTrackedChanges":{"type":"boolean","value":"false"},"SelectPdfVersion":{"type":"long","value":"17"}})";
             phase = "PDF export";
             Require(document->methods->saveAs(document, FileUri(output).c_str(), "pdf", options) != 0, "PDF export");
@@ -129,13 +203,16 @@ std::string Export(const fs::path& program, const fs::path& profile, const fs::p
                 // Same loaded document; no TakeOwnership or source rewrite.
                 // The owner independently inspects these calculated values.
                 phase = "calculated workbook export";
-                const auto workbook = output.parent_path() / L"calculated.xlsx";
-                Require(document->methods->saveAs(document, FileUri(workbook).c_str(), "xlsx", nullptr) != 0, "Calculated workbook export");
+                const auto workbook = output.parent_path() / (openDocumentSpreadsheet ? L"calculated.ods" : L"calculated.xlsx");
+                Require(document->methods->saveAs(document, FileUri(workbook).c_str(), openDocumentSpreadsheet ? "ods" : "xlsx", nullptr) != 0, "Calculated workbook export");
             }
             document->methods->registerCallback(document, nullptr, nullptr);
             Require(!fontReports.invalid, "Bounded renderer font reports");
             exported = true;
         } catch (...) { failure = std::current_exception(); }
+        finishing = true;
+        if (document && document->methods && document->methods->destroy) document->methods->destroy(document);
+        document = nullptr;
         destroyer = std::thread([&] { kit->methods->destroy(kit); destroyed = true; });
     };
     const auto timer = SetTimer(nullptr, 0, 100, WorkTimer);

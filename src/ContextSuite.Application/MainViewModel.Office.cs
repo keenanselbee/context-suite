@@ -15,7 +15,7 @@ internal sealed partial class MainViewModel
 
     // Extension selects a workflow only. Content preflight and the worker must
     // independently establish the exact supported variant before execution.
-    private static bool IsOfficePdfPath(string path) => Path.GetExtension(path).ToLowerInvariant() is ".docx" or ".xlsx" or ".pptx";
+    private static bool IsOfficePdfPath(string path) => Path.GetExtension(path).ToLowerInvariant() is ".docx" or ".xlsx" or ".pptx" or ".odt" or ".ods" or ".odp";
 
     internal Task<OfficeRecoveryReport> BeginOfficeRecovery(CancellationToken token)
     {
@@ -60,13 +60,13 @@ internal sealed partial class MainViewModel
                                 using var input = PublicationFiles.OpenRead(row.Path);
                                 if (input.Length is <= 0 or > OfficeHostProtocol.MaximumSourceBytes)
                                     throw new InvalidDataException("The document exceeds the Office input size limit.");
-                                var facts = await OfficeSourcePreflight.InspectOpenXmlAsync(row.Path, input, token);
+                                var facts = await OfficeSourcePreflight.InspectAsync(row.Path, input, token);
                                 if (facts.Refusal is not null) throw new InvalidDataException(facts.Refusal);
                                 if (!string.Equals(Path.GetExtension(row.Path), "." + facts.FormatId, StringComparison.OrdinalIgnoreCase))
                                     throw new InvalidDataException("The document contents do not match its file extension. Correct the extension and try again.");
                                 var identity = await PublicationFiles.FingerprintAsync(input, token);
                                 return new OfficeConversionSource(row.ItemId, row.Path, facts.FormatId!,
-                                    facts.FormatId == "xlsx" ? row.OfficeCalculation ?? "" : "none", identity.Length, identity.Sha256);
+                                    OfficeFormatPolicy.Spreadsheet(facts.FormatId!) ? row.OfficeCalculation ?? "" : "none", identity.Length, identity.Sha256);
                             }, token);
                             sources.Add(source);
                         }
@@ -81,7 +81,7 @@ internal sealed partial class MainViewModel
         ConfirmedImagePdf? images = imageRow is null ? null : await PrepareImagesToPdfAsync(request, imageRow, token);
         if (imageRow?.Result.State == OperationState.Cancelled) { CancelUnfinished(); return; }
         var tiff = await ConfirmTiffAsync(request, rows, tiffSources, TiffTarget.Pdf, null, token);
-        if (sources.Any(source => source.Format == "xlsx" && officeRows.Single(row => row.ItemId == source.ItemId).OfficeCalculation is null))
+        if (sources.Any(source => OfficeFormatPolicy.Spreadsheet(source.Format) && officeRows.Single(row => row.ItemId == source.ItemId).OfficeCalculation is null))
         {
             Summary = "Choose how spreadsheet formulas appear in the PDF. No files changed by this batch.";
             var calculation = OfficeCalculationRequested is null ? null : await OfficeCalculationRequested(token);
@@ -91,7 +91,7 @@ internal sealed partial class MainViewModel
             for (var index = 0; index < sources.Count; index++)
             {
                 var row = officeRows.Single(row => row.ItemId == sources[index].ItemId);
-                if (sources[index].Format != "xlsx" || row.OfficeCalculation is not null) continue;
+                if (!OfficeFormatPolicy.Spreadsheet(sources[index].Format) || row.OfficeCalculation is not null) continue;
                 row.OfficeCalculation = calculation;
                 sources[index] = sources[index] with { Calculation = calculation };
             }

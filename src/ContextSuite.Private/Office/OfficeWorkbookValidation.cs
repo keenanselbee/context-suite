@@ -13,16 +13,38 @@ internal static class OfficeWorkbookValidation
     {
         token.ThrowIfCancellationRequested();
         OfficeHostProtocol.ValidateWorkbookIdentity(work.Format, completion.WorkbookBytes, completion.WorkbookSha256);
-        if (work.Format != "xlsx") return;
+        if (!OfficeFormatPolicy.Spreadsheet(work.Format)) return;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(5));
         try
         {
             using var workbook = MediaFiles.OpenRead(work.WorkbookPath);
-            await CheckContentAsync(workbook, work.WorkbookPath, completion, deadline.Token);
+            if (work.Format == "ods")
+            {
+                if (workbook.Length != completion.WorkbookBytes ||
+                    Convert.ToHexString(await SHA256.HashDataAsync(workbook, deadline.Token)) != completion.WorkbookSha256)
+                    throw new InvalidDataException("Calculated OpenDocument workbook differs from its completed export.");
+                var actual = await ReadValuesAsync(workbook, deadline.Token);
+                if (!actual.CompleteFormulaCaches) throw new ImageFailureException(ImageFailure.OfficeFormulaResult);
+                if (work.Calculation == "cached")
+                {
+                    using var source = MediaFiles.OpenRead(work.SourcePath);
+                    var saved = await ReadValuesAsync(source, deadline.Token);
+                    if (!saved.CompleteFormulaCaches || !saved.SameValues(actual))
+                        throw new ImageFailureException(ImageFailure.OfficeSavedValues);
+                }
+            }
+            else await CheckContentAsync(workbook, work.WorkbookPath, completion, deadline.Token);
         }
         catch (OperationCanceledException error) when (!token.IsCancellationRequested)
         { throw new TimeoutException("Calculated workbook inspection exceeded its deadline.", error); }
+    }
+
+    internal static async Task<OpenDocumentWorkbookValues> ReadValuesAsync(Stream input, CancellationToken token)
+    {
+        try { return await OpenDocumentWorkbookValues.ReadAsync(input, token); }
+        catch (Exception error) when (error is InvalidDataException or FormatException or System.Xml.XmlException)
+        { throw new ImageFailureException(ImageFailure.OfficeFormulaResult, error); }
     }
 
     // The caller owns the checked source lease and deadline. Keep the same

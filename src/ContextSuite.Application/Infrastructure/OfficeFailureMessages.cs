@@ -21,7 +21,7 @@ internal static class OfficeFailureMessages
         ImageFailure.TimedOut when validatingPdf => "PDF validation took too long. Try a smaller document or export it from its usual application. Original kept.",
         ImageFailure.TimedOut => "PDF conversion took too long. Try a smaller document or export it from its usual application. Original kept.",
         ImageFailure.WorkerTerminated => "The document converter stopped unexpectedly. Try again, or export to PDF from the document's usual application. Original kept.",
-        ImageFailure.OfficeDateFidelity => ImageFailureException.Describe(failure),
+        ImageFailure.OfficeDateFidelity or ImageFailure.OfficeSavedValues or ImageFailure.OfficeFormulaResult => ImageFailureException.Describe(failure),
         _ => throw new InvalidDataException("Unknown Office failure category.")
     };
 }

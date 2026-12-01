@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using ContextSuite.Core.Analysis;
 using ContextSuite.Core.Office;
 using ContextSuite.Core.Pdf;
 using ContextSuite.Private.IO;
@@ -32,6 +33,12 @@ public sealed class OfficePdfFileAdapter(PdfProbeAdapter structure, PdfRasterAda
             if (inspected.Document.Pages.Length != count || inspected.FileBytes != completion.OutputBytes ||
                 inspected.Sha256 != completion.OutputSha256.ToUpperInvariant())
                 throw new InvalidDataException("Independent Office PDF readers disagree.");
+            if (work.Export.Format == "odp")
+            {
+                var presentation = await OpenDocumentConversionInspection.ReadAsync(original, active);
+                if (presentation.Format != "odp" || presentation.Refusal is not null || presentation.VisibleSlides != count)
+                    throw new InvalidDataException("The exported PDF does not match the inspected visible presentation slides. No PDF was saved.");
+            }
             if (await Hash(original, active) != work.Export.SourceSha256.ToUpperInvariant() ||
                 await Hash(candidate, active) != inspected.Sha256)
                 throw new IOException("Office source or output changed during validation.");

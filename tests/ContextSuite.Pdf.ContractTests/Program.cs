@@ -2,6 +2,12 @@ using System.Text.Json;
 using ContextSuite.Core.Transport;
 using ContextSuite.Private.Pdf;
 
+if (args is ["--opendocument-native", var odfEngine, var odfSource, var odfCalculation, var odfEvidence])
+{
+    await OpenDocumentNativeContracts.RunAsync(odfEngine, odfSource, odfCalculation, odfEvidence);
+    return;
+}
+
 if (args is ["--pdf-dark-diagnostics"])
 {
     PdfDarkDiagnosticContracts.Run();

@@ -10,7 +10,7 @@ namespace ContextSuite.Private.Office;
 // execution: directory handles do not prevent somebody creating a new child.
 internal sealed class OfficeRuntimeLease : IDisposable
 {
-    internal const string HostSha256 = "3F5254F6D6188F5B3637C13BFF29520750073D1F88EA3687630EB4DB5E870059";
+    internal const string HostSha256 = "150F9FEB32C540792BFDF73A9BC5BB600736D36A0124BC1D9D264F0ABE823F49";
     internal const string InventorySha256 = "085E2D0DDE0B7F496FBE1E2562E410C569AD22CB44A6C4EA1C77DC0712690ED8";
     internal const int FileCount = 2348;
     internal const long TotalBytes = 435607802;
@@ -54,7 +54,7 @@ internal sealed class OfficeRuntimeLease : IDisposable
         try
         {
             lease._directories.Open(lease.DirectoryPath);
-            await lease.OpenPinnedAsync(lease.Executable, 112640, HostSha256, cancellationToken);
+            await lease.OpenPinnedAsync(lease.Executable, 116736, HostSha256, cancellationToken);
             var manifest = await lease.OpenPinnedAsync(lease._inventoryPath, InventoryBytes, InventorySha256, cancellationToken);
             foreach (var dependency in HostDependencies)
                 await lease.OpenPinnedAsync(Path.Combine(lease._hostDirectory, dependency.Name), dependency.Bytes, dependency.Sha256, cancellationToken);

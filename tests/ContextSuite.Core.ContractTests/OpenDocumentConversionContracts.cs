@@ -27,10 +27,14 @@ internal static class OpenDocumentConversionContracts
             result => result.HasFormulas, "basic local formula is detected");
         await Accept("ods", "<table:table table:name='Sheet1'><table:table-row><table:table-cell xmlns:f='urn:oasis:names:tc:opendocument:xmlns:of:1.2' table:formula='f:=SUM(1;2)'/></table:table-row></table:table>",
             result => result.HasFormulas, "OpenFormula namespace identity permits an alternate prefix");
+        await Accept("ods", "<table:table table:name='Sheet1'><table:table-row-group><table:table-row><table:table-cell office:value-type='float' office:value='3'/></table:table-row></table:table-row-group></table:table>",
+            _ => true, "grouped spreadsheet rows remain supported");
         await Accept("odt", "<text:p><text:a xlink:href='https://example.com/document'>Passive web link</text:a></text:p>",
             _ => true, "passive hyperlink is allowed");
         await Accept("odt", "<office:scripts/><office:forms/><office:event-listeners/><text:p>Passive containers</text:p>",
             _ => true, "empty standard active-content containers are harmless");
+        await Accept("ods", "<table:table table:name='Sheet1'/><table:named-expressions/>",
+            _ => true, "empty standard named-expression container is harmless");
         await Accept("ods", "<table:table table:name='Sheet1'><table:table-row><table:table-cell xmlns:calcext='urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0' calcext:value-type='float' office:value-type='float' office:value='1'/></table:table-row></table:table>",
             _ => true, "known LibreOffice cell type attribute is harmless");
         using (var image = new MemoryStream(ImageFixture(valid: true), writable: false))
@@ -40,7 +44,7 @@ internal static class OpenDocumentConversionContracts
             check((await OpenDocumentConversionInspection.ReadAsync(image, CancellationToken.None)).Refusal is not null,
                 "ODF conversion: image signature must agree with manifest type");
         await Accept("odp", "<draw:page draw:name='Visible' draw:style-name='shown'/><draw:page draw:name='Hidden' draw:style-name='hidden'/>",
-            result => result.VisibleSlides == 1, "hidden slide resolves through page style",
+            result => result.VisibleSlides == 1, "hidden slide resolves through content automatic page style",
             "<style:style style:name='shown' style:family='drawing-page'/><style:style style:name='hidden' style:family='drawing-page'><style:drawing-page-properties presentation:visibility='hidden'/></style:style>");
 
         var refusals = new (string Label, byte[] Bytes)[]
@@ -66,15 +70,28 @@ internal static class OpenDocumentConversionContracts
             ("object", Fixture("odt", "<draw:object xlink:href='Object1'/>")),
             ("plugin", Fixture("odt", "<draw:plugin/>")),
             ("tracked changes", Fixture("odt", "<text:tracked-changes/>")),
+            ("spreadsheet tracked changes", Fixture("ods", "<table:tracked-changes><table:cell-content-change/></table:tracked-changes>")),
+            ("standalone spreadsheet change record", Fixture("ods", "<table:deletion/>")),
+            ("text DDE declarations", Fixture("odt", "<text:dde-connection-decls><text:dde-connection-decl text:name='Remote' office:dde-application='soffice' office:dde-topic='file:///outside.ods' office:dde-item='Sheet1.A1'/></text:dde-connection-decls><text:p><text:dde-connection text:connection-name='Remote'>Cached</text:dde-connection></text:p>")),
+            ("standalone text DDE field", Fixture("odt", "<text:p><text:dde-connection text:connection-name='Remote'>Cached</text:dde-connection></text:p>")),
+            ("DDE source attributes", Fixture("odt", "<text:p office:dde-topic='file:///outside.ods'>Cached</text:p>")),
             ("remote image", Fixture("odt", "<draw:frame><draw:image xlink:href='https://example.com/picture.png'/></draw:frame>")),
             ("missing image", Fixture("odt", "<draw:frame><draw:image xlink:href='Pictures/missing.png'/></draw:frame>")),
             ("file hyperlink", Fixture("odt", "<text:p><text:a xlink:href='file:///C:/secret'>Local link</text:a></text:p>")),
             ("animated presentation", Fixture("odp", "<draw:page draw:name='Slide1'/><presentation:animations/>")),
-            ("all hidden slides", Fixture("odp", "<draw:page draw:name='Hidden' presentation:visibility='hidden'/>")),
+            ("all hidden slides", Fixture("odp", "<draw:page draw:name='Hidden' draw:style-name='hidden'/>",
+                "<style:style style:name='hidden' style:family='drawing-page'><style:drawing-page-properties presentation:visibility='hidden'/></style:style>")),
+            ("direct slide visibility", Fixture("odp", "<draw:page draw:name='Hidden' presentation:visibility='hidden'/>")),
+            ("common page style visibility", Fixture("odp", "<draw:page draw:name='Hidden' draw:style-name='common'/>",
+                extraParts: [("styles.xml", Xml("document-styles", "<office:styles><style:style style:name='common' style:family='drawing-page'><style:drawing-page-properties presentation:visibility='hidden'/></style:style></office:styles>"))])),
+            ("inherited page visibility", Fixture("odp", "<draw:page draw:name='Child' draw:style-name='child'/>",
+                "<style:style style:name='parent' style:family='drawing-page'><style:drawing-page-properties presentation:visibility='hidden'/></style:style><style:style style:name='child' style:family='drawing-page' style:parent-style-name='parent'/>")),
             ("missing page style", Fixture("odp", "<draw:page draw:name='Slide1' draw:style-name='missing'/>")),
             ("cyclic page style", Fixture("odp", "<draw:page draw:name='Slide1' draw:style-name='cycle'/>",
                 "<style:style style:name='cycle' style:family='drawing-page' style:parent-style-name='cycle'/>")),
             ("protected sheet", Fixture("ods", "<table:table table:name='Sheet1' table:protected='true'/>")),
+            ("nested spreadsheet table", Fixture("ods", "<table:table table:name='Outer'><table:table-row><table:table-cell><table:table table:name='Inner'><table:table-row><table:table-cell office:value-type='float' office:value='1'/></table:table-row></table:table></table:table-cell></table:table-row></table:table>")),
+            ("misplaced spreadsheet table", Fixture("ods", "<table:table-row-group><table:table table:name='Misplaced'/></table:table-row-group>")),
             ("DDE source", Fixture("ods", "<table:dde-links/>")),
             ("named expression", Fixture("ods", "<table:named-expressions><table:named-expression table:name='External' table:expression='of:=DDE(1;2;3)'/></table:named-expressions>")),
             ("external sheet source", Fixture("ods", "<table:table table:name='Sheet1'><table:table-source xlink:href='file:///C:/secret'/></table:table>")),
@@ -131,8 +148,8 @@ internal static class OpenDocumentConversionContracts
         {
             ["mimetype"] = mime ?? Mime(format),
             ["META-INF/manifest.xml"] = Manifest(mime ?? Mime(format)),
-            ["content.xml"] = Xml("document-content", "<office:automatic-styles><style:style style:name='page' style:family='drawing-page'/></office:automatic-styles><office:body><office:" + family + ">" + body + "</office:" + family + "></office:body>"),
-            ["styles.xml"] = Xml("document-styles", "<office:styles>" + (styles ?? "") + "</office:styles><office:automatic-styles><style:page-layout style:name='layout'><style:page-layout-properties fo:page-width='21cm' fo:page-height='29.7cm' fo:margin='2cm'/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name='Default' style:page-layout-name='layout'/></office:master-styles>"),
+            ["content.xml"] = Xml("document-content", "<office:automatic-styles><style:style style:name='page' style:family='drawing-page'/>" + (format == "odp" ? styles ?? "" : "") + "</office:automatic-styles><office:body><office:" + family + ">" + body + "</office:" + family + "></office:body>"),
+            ["styles.xml"] = Xml("document-styles", "<office:styles>" + (format == "odp" ? "" : styles ?? "") + "</office:styles><office:automatic-styles><style:page-layout style:name='layout'><style:page-layout-properties fo:page-width='21cm' fo:page-height='29.7cm' fo:margin='2cm'/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name='Default' style:page-layout-name='layout'/></office:master-styles>"),
             ["meta.xml"] = Xml("document-meta", "<office:meta><meta:generator>Context Suite authored fixture</meta:generator></office:meta>"),
             ["settings.xml"] = Xml("document-settings", "<office:settings/>")
         };

@@ -103,6 +103,9 @@ public sealed record OpenDocumentConversionInspection(string? Format, string? Re
             var family = format switch { "odt" => "text", "ods" => "spreadsheet", _ => "presentation" };
             if (bodies.Length != 1 || bodies[0].Elements().Count() != 1 || bodies[0].Elements().Single().Name != Office + family)
                 throw new InvalidDataException("OpenDocument body does not agree with its MIME family.");
+            var body = bodies[0].Elements().Single();
+            if (format == "ods" && content.Descendants(Table + "table").Any(table => table.Parent != body))
+                throw new InvalidDataException("Nested or misplaced spreadsheet tables cannot be inspected reliably.");
             var images = new HashSet<string>(StringComparer.Ordinal);
             var formulas = false;
             long cells = 0;
@@ -142,6 +145,8 @@ public sealed record OpenDocumentConversionInspection(string? Format, string? Re
                         attribute.Value is not ("false" or "0")) throw new InvalidDataException("Protected spreadsheets are unsupported.");
                     if (attribute.Name.LocalName is "protection-key" or "protection-key-digest-algorithm")
                         throw new InvalidDataException("Protected documents are unsupported.");
+                    if (attribute.Name.Namespace == Office && attribute.Name.LocalName is "dde-application" or "dde-topic" or "dde-item")
+                        throw new InvalidDataException("DDE-linked document content is unsupported.");
                     if (attribute.Name == Table + "formula")
                     {
                         if (format != "ods" || element.Name != Table + "table-cell" || !LocalFormula(element, attribute.Value))
@@ -173,7 +178,9 @@ public sealed record OpenDocumentConversionInspection(string? Format, string? Re
             if (format == "odp")
             {
                 var styles = new Dictionary<string, XElement>(StringComparer.Ordinal);
-                foreach (var style in documents.Values.SelectMany(xml => xml.Descendants(Style + "style"))
+                // The pinned Impress importer applies slide properties from
+                // content automatic styles, not the common styles collection.
+                foreach (var style in content.Elements(Office + "automatic-styles").Elements(Style + "style")
                     .Where(style => (string?)style.Attribute(Style + "family") == "drawing-page"))
                 {
                     var name = (string?)style.Attribute(Style + "name");
@@ -218,13 +225,17 @@ public sealed record OpenDocumentConversionInspection(string? Format, string? Re
         if (ns == Office && name is "scripts" or "event-listeners" or "forms" &&
                 (element.HasElements || !string.IsNullOrWhiteSpace(element.Value)) ||
             ns == Office && name is "binary-data" or "script" or "event-listener" ||
-            ns == Text && name is "tracked-changes" or "change" or "change-start" or "change-end" ||
+            ns == Text && name is "tracked-changes" or "change" or "change-start" or "change-end" or
+                "dde-connection-decls" or "dde-connection-decl" or "dde-connection" ||
             ns == Draw && name is "object" or "object-ole" or "plugin" or "applet" or "floating-frame" or "control" ||
             ns == Presentation && name is "animations" or "sound" ||
             ns == Table && name is "dde-links" or "dde-link" or "table-source" or "cell-range-source" or "database-ranges" or
-                "named-expressions" or "named-expression" ||
+                "named-expression" or "named-range" or "tracked-changes" or "cell-content-change" or
+                "insertion" or "deletion" or "movement" or "change-track-table-cell" ||
             ns.NamespaceName.EndsWith("loext:1.0", StringComparison.Ordinal))
             throw new InvalidDataException("Active, linked, protected, tracked, or animated document content is unsupported.");
+        if (ns == Table && name == "named-expressions" && (element.HasElements || !string.IsNullOrWhiteSpace(element.Value)))
+            throw new InvalidDataException("Named spreadsheet expressions are unsupported.");
         if (ns.NamespaceName == Prefix + "config:1.0" && name == "config-item" &&
             (string?)element.Attribute(ns + "name") is "MacroExecutionMode" or "ScriptLibrary" or "ScriptURL" or "EventBindings" or "TemplateFileName")
             throw new InvalidDataException("Script or external-template document settings are unsupported.");
@@ -269,15 +280,21 @@ public sealed record OpenDocumentConversionInspection(string? Format, string? Re
 
     private static bool SlideVisible(XElement slide, Dictionary<string, XElement> styles)
     {
-        var visibility = (string?)slide.Attribute(Presentation + "visibility");
+        if (slide.Attribute(Presentation + "visibility") is not null)
+            throw new InvalidDataException("Direct slide visibility is unsupported; use a drawing-page automatic style.");
+        string? visibility = null;
         var name = (string?)slide.Attribute(Draw + "style-name");
-        var visited = new HashSet<string>(StringComparer.Ordinal);
-        while (name is not null)
+        if (name is not null)
         {
-            if (visited.Count >= 32 || !visited.Add(name) || !styles.TryGetValue(name, out var style))
-                throw new InvalidDataException("Missing, cyclic, or excessive presentation page styles.");
-            visibility ??= (string?)style.Element(Style + "drawing-page-properties")?.Attribute(Presentation + "visibility");
-            name = (string?)style.Attribute(Style + "parent-style-name");
+            if (!styles.TryGetValue(name, out var style))
+                throw new InvalidDataException("The slide has no matching content automatic page style.");
+            // The pinned drawing-page FillPropertySet applies this style's own
+            // properties. Parent-style visibility has no verified import contract.
+            if (style.Attribute(Style + "parent-style-name") is not null)
+                throw new InvalidDataException("Inherited presentation page styles are unsupported.");
+            var properties = style.Elements(Style + "drawing-page-properties").ToArray();
+            if (properties.Length > 1) throw new InvalidDataException("Ambiguous presentation page properties.");
+            visibility = (string?)properties.SingleOrDefault()?.Attribute(Presentation + "visibility");
         }
         if (visibility is not (null or "visible" or "hidden")) throw new InvalidDataException("Unsupported slide visibility declaration.");
         return visibility != "hidden";

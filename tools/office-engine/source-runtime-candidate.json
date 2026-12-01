@@ -20,8 +20,8 @@
   "sourceUrl": "https://codeload.github.com/LibreOffice/core/tar.gz/8221e31b3ac356a1623c672912a3d2b492f7e3d1",
   "host": {
     "path": "ContextSuite.OfficeHost.exe",
-    "bytes": 112640,
-    "sha256": "3F5254F6D6188F5B3637C13BFF29520750073D1F88EA3687630EB4DB5E870059"
+    "bytes": 116736,
+    "sha256": "150F9FEB32C540792BFDF73A9BC5BB600736D36A0124BC1D9D264F0ABE823F49"
   },
   "runtime": {
     "files": 2348,
@@ -307,5 +307,35 @@
       }
     ],
     "retainedBinaryBytesUnchanged": true
+  },
+  "hostRevision": {
+    "formatVersion": 1,
+    "baseHostSha256": "3F5254F6D6188F5B3637C13BFF29520750073D1F88EA3687630EB4DB5E870059",
+    "runtimeArchiveSha256": "BF31D4DE9A3046CE945D07706ED55955513E89625EF3038308799E12159903AA",
+    "runtimeInventorySha256": "085E2D0DDE0B7F496FBE1E2562E410C569AD22CB44A6C4EA1C77DC0712690ED8",
+    "reductionPolicySha256": "614A51C6335C64122133A23D5C6E9FE8578DFC71A945A123444189243D1E87D8",
+    "host": {
+      "path": "ContextSuite.OfficeHost.exe",
+      "bytes": 116736,
+      "sha256": "150F9FEB32C540792BFDF73A9BC5BB600736D36A0124BC1D9D264F0ABE823F49",
+      "sources": [
+        {
+          "path": "src/ContextSuite.OfficeHost.Native/app.manifest",
+          "sha256": "4BED6AE394654B3A06E06156879B0EEE739F7B620C6697243FF596F254D989C4"
+        },
+        {
+          "path": "src/ContextSuite.OfficeHost.Native/CMakeLists.txt",
+          "sha256": "E40D252F531E3110C853D4BE40D8388E2B31EFBA83E1CD6662C5BE15AC75C07F"
+        },
+        {
+          "path": "src/ContextSuite.OfficeHost.Native/EmbeddedOffice.h",
+          "sha256": "3EF9FB6BA55D1B7AF3FCC3D871FCE3DE2956C02BCEC9B4587F81F0F94A3BF738"
+        },
+        {
+          "path": "src/ContextSuite.OfficeHost.Native/Host.cpp",
+          "sha256": "E377A8B67F1C4FC83D5CDD4A40B2407283EE91E20F2D21A36E8E9EEF46B7AD31"
+        }
+      ]
+    }
   }
 }

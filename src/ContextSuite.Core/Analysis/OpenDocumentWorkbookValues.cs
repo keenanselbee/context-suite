@@ -36,6 +36,9 @@ public sealed record OpenDocumentWorkbookValues(IReadOnlyDictionary<string, stri
         if (root.Name != XName.Get("document-content", Office) || bodies.Length != 1 ||
             bodies[0].Elements().Count() != 1 || bodies[0].Elements().Single().Name != XName.Get("spreadsheet", Office))
             throw new InvalidDataException("The calculated snapshot has an ambiguous spreadsheet body.");
+        var body = bodies[0].Elements().Single();
+        if (root.Descendants(XName.Get("table", Table)).Any(table => table.Parent != body))
+            throw new InvalidDataException("Nested or misplaced spreadsheet tables cannot be inspected reliably.");
         var cells = new Dictionary<string, string>(StringComparer.Ordinal);
         var caches = true; long expanded = 0; var sheetNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var sheet in bodies[0].Elements().Single().Elements(XName.Get("table", Table)))
@@ -62,15 +65,21 @@ public sealed record OpenDocumentWorkbookValues(IReadOnlyDictionary<string, stri
                         throw new InvalidDataException("The spreadsheet has a formula error. Correct it in the source application before exporting.");
                     var type = (string?)cell.Attribute(XName.Get("value-type", Office));
                     var value = Value(cell, type);
-                    if (formula && value is null) caches = false;
+                    // Display paragraphs alone are not a typed formula cache.
+                    // Treat absent stored type/results as incomplete even when
+                    // text happens to resemble the expected numeric result.
+                    if (formula && (type is null || value is null)) caches = false;
                     if (value is not null)
                     {
                         expanded += (long)rows * columns;
                         if (expanded > 100_000) throw new InvalidDataException("Spreadsheet value inspection exceeds its cell limit.");
                         for (var r = 0; r < rows; r++)
-                        for (var c = 0; c < columns; c++)
-                            cells.Add(name + "\0" + (rowIndex + r).ToString(CultureInfo.InvariantCulture) + ":" +
-                                (column + c).ToString(CultureInfo.InvariantCulture), value);
+                        {
+                            token.ThrowIfCancellationRequested();
+                            for (var c = 0; c < columns; c++)
+                                cells.Add(name + "\0" + (rowIndex + r).ToString(CultureInfo.InvariantCulture) + ":" +
+                                    (column + c).ToString(CultureInfo.InvariantCulture), value);
+                        }
                     }
                     column += columns;
                 }

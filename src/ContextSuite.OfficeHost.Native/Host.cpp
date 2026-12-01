@@ -158,7 +158,10 @@ void CreateProfile(const fs::path& path, const std::wstring& calculation) {
     const char* updates = "/org.openoffice.Office.Jobs/Jobs/org.openoffice.Office.Jobs:Job['UpdateCheck']/Arguments";
     property(updates, "AutoCheckEnabled", "boolean", "false"); property(updates, "AutoDownloadEnabled", "boolean", "false");
     property("/org.openoffice.Office.Common/Misc", "UseOpenCL", "boolean", "false");
-    if (calculation != L"none") property("/org.openoffice.Office.Calc/Formula/Load", "OOXMLRecalcMode", "int", calculation == L"recalculate" ? "0" : "1");
+    if (calculation != L"none") {
+        property("/org.openoffice.Office.Calc/Formula/Load", "OOXMLRecalcMode", "int", calculation == L"recalculate" ? "0" : "1");
+        property("/org.openoffice.Office.Calc/Formula/Load", "ODFRecalcMode", "int", calculation == L"recalculate" ? "0" : "1");
+    }
     settings << "</oor:items>"; settings.flush(); Require(settings.good(), "Write fixed profile settings");
 }
 
@@ -179,7 +182,8 @@ int wmain(int argc, wchar_t**) {
         Require(request.size() == 32 && request.find_first_not_of(L"0123456789abcdef") == std::wstring::npos &&
             request != std::wstring(32, L'0'), "Request identity");
         const auto format = Environment(L"CS_OFFICE_FORMAT");
-        const int family = format == L"docx" ? 0 : format == L"xlsx" ? 1 : format == L"pptx" ? 2 : -1;
+        const int family = format == L"docx" || format == L"odt" ? 0 :
+            format == L"xlsx" || format == L"ods" ? 1 : format == L"pptx" || format == L"odp" ? 2 : -1;
         Require(family >= 0, "Explicit Office source variant");
         const auto calculation = Environment(L"CS_OFFICE_CALCULATION");
         Require(family == 1 ? calculation == L"cached" || calculation == L"recalculate" : calculation == L"none", "Explicit calculation policy");
@@ -188,7 +192,7 @@ int wmain(int argc, wchar_t**) {
         const auto output = ConfiguredPath(L"CS_OFFICE_OUTPUT", false, paths);
         const auto profile = ConfiguredPath(L"CS_OFFICE_PROFILE", false, paths);
         const auto program = ConfiguredPath(L"CS_OFFICE_PROGRAM", true, paths);
-        const auto workbook = output.parent_path() / L"calculated.xlsx";
+        const auto workbook = output.parent_path() / (format == L"ods" ? L"calculated.ods" : L"calculated.xlsx");
         Require(family != 1 || fs::symlink_status(workbook).type() == fs::file_type::not_found, "Fresh calculated workbook required");
         Require(source.extension() == L"." + format && output.extension() == L".pdf" &&
             fs::symlink_status(output).type() == fs::file_type::not_found && fs::symlink_status(profile).type() == fs::file_type::not_found &&
@@ -211,7 +215,7 @@ int wmain(int argc, wchar_t**) {
         Require(_wputenv_s(L"SAL_LOK_OPTIONS", L"unipoll") == 0 && _wputenv_s(L"SAL_DISABLE_OPENCL", L"1") == 0 &&
             Environment(L"SAL_LOK_OPTIONS") == L"unipoll" && Environment(L"SAL_DISABLE_OPENCL") == L"1", "Fixed engine environment");
         CreateProfile(profile, calculation);
-        const auto fontReports = Export(program, profile, source, output, family);
+        const auto fontReports = Export(program, profile, source, output, family, format == L"ods", calculation == L"recalculate");
         Require(CheckFile(input.value, MaximumSource, true) == sourceBytes && Hash(input.value) == sourceHash, "Source preserved");
         CheckIdentity(input.value, L"CS_OFFICE_SOURCE");
         Handle pdf(CreateFileW(output.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
