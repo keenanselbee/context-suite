@@ -20,18 +20,19 @@ input. Selected engines and their source/notices remain required.
 Project Status
 --------------
 
-Current status as of 2026-10-30:
+Current status as of 2026-11-06:
 
 | Area | State |
 | --- | --- |
-| Source | Free 1.6.2 application, built from the main repository |
-| Verified candidate | Unsigned 1.6.2, built from clean source and archive-verified; 811 packaged PDF/Optimize checks passed |
-| Existing local installation | 1.5.5, unchanged; all 2,915 installed payload files matched during migration verification |
+| Source | Free 1.6.3 application, including the lecture PDF dark-mode follow-up |
+| Verified local payload | 1.6.3 passed 4,978 foundation contracts, 151 PDF public/worker checks, and 15 PDF packaging checks; the prior clean-source 1.6.2 archive remains preserved |
+| Existing local installation | 1.6.3; installed payload hashes, three Explorer COM activations, and taskbar resources verified; settings and the 1.5.5 rollback payload preserved |
 | Release acceptance | Signing, native installer/upgrade lifecycle, clean-machine checks, and broader visible/accessibility acceptance remain open |
 | External retirement | Free-product website copy is live; local private history is preserved under `Z:\Archive\Software\Context Suite\proprietary`; Polar retirement and remote archival remain open |
 
-The [free transition record](docs/free-access-goal.md) owns exact source/archive
-identities, test results, limits, and retained evidence. See the
+The [lecture support record](docs/pdf-dark-lecture-support-goal.md) records the
+local 1.6.3 installation. The [free transition record](docs/free-access-goal.md)
+owns the earlier clean-source archive identities, test results, and limits. See the
 [current roadmap](docs/roadmap.md) for remaining work and the
 [capability matrix](docs/launch-capability-matrix.md) for supported format boundaries.
 Source checks, candidate checks, and installed behavior are separate claims.

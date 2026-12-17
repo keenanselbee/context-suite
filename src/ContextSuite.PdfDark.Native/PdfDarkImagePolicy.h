@@ -11,7 +11,114 @@
 
 namespace pdf_dark_image {
 
-enum class MaskPolicy { Unsupported, PreservePanel, RecolorInk };
+enum class MaskPolicy { Unsupported, PreservePanel, PreserveColorPanel, RecolorInk };
+
+inline bool IsOpaqueColoredSilhouette(std::string const& pixels, int channels,
+    int width, int height, std::string const& mask, size_t high, size_t middle)
+{
+    size_t count = static_cast<size_t>(width) * height;
+    if (channels != 3 || count > 4ull * 1024 * 1024 || high * 2 < count ||
+        middle * 20 > count) return false;
+    auto alpha = [&](size_t pixel) { return static_cast<unsigned char>(mask[pixel]); };
+    auto color = [&](size_t pixel, size_t channel) {
+        return static_cast<unsigned char>(pixels[pixel * 3 + channel]);
+    };
+    std::array<size_t, 4096> bins{};
+    for (size_t pixel = 0; pixel < count; ++pixel)
+        if (alpha(pixel) >= 250)
+            ++bins[((color(pixel, 0) / 16) << 8) | ((color(pixel, 1) / 16) << 4) | color(pixel, 2) / 16];
+    size_t dominant = static_cast<size_t>(std::max_element(bins.begin(), bins.end()) - bins.begin());
+    std::array<int, 3> base{int((dominant >> 8) * 16 + 8),
+        int(((dominant >> 4) & 15) * 16 + 8), int((dominant & 15) * 16 + 8)};
+    if (*std::max_element(base.begin(), base.end()) - *std::min_element(base.begin(), base.end()) < 64)
+        return false;
+    size_t flat = 0, labels = 0;
+    for (size_t pixel = 0; pixel < count; ++pixel) {
+        if (alpha(pixel) < 250) continue;
+        int difference = 0, low = 255, top = 0;
+        for (size_t c = 0; c < 3; ++c) {
+            int value = color(pixel, c);
+            difference = std::max(difference, std::abs(value - base[c]));
+            low = std::min(low, value);
+            top = std::max(top, value);
+        }
+        flat += difference <= 16;
+        labels += alpha(pixel) == 255 && low >= 210 && top - low <= 64;
+    }
+    // A large flat saturated body and a substantial opaque bright label bound
+    // this separate shape policy. Photographic/noisy or broad gradient content
+    // must not become eligible merely because its alpha silhouette is simple.
+    if (flat * 100 < high * 65 || labels * 100 < high) return false;
+
+    std::vector<unsigned char> exterior(count);
+    std::vector<uint32_t> pending;
+    pending.reserve(count - high);
+    auto seed = [&](size_t pixel) {
+        if (alpha(pixel) < 250 && !exterior[pixel]) {
+            exterior[pixel] = 1;
+            pending.push_back(static_cast<uint32_t>(pixel));
+        }
+    };
+    for (size_t x = 0; x < static_cast<size_t>(width); ++x) {
+        seed(x);
+        seed((static_cast<size_t>(height) - 1) * width + x);
+    }
+    for (size_t y = 0; y < static_cast<size_t>(height); ++y) {
+        seed(y * width);
+        seed(y * width + width - 1);
+    }
+    for (size_t index = 0; index < pending.size(); ++index) {
+        size_t pixel = pending[index], row = pixel / width, column = pixel % width;
+        // Diagonally adjacent antialias samples at a contour junction belong to
+        // the exterior too. An enclosed low-alpha interior remains unsupported.
+        for (size_t y = row ? row - 1 : 0; y <= std::min(row + 1, size_t(height) - 1); ++y)
+            for (size_t x = column ? column - 1 : 0; x <= std::min(column + 1, size_t(width) - 1); ++x)
+                seed(y * width + x);
+    }
+    for (size_t pixel = 0; pixel < count; ++pixel) {
+        if (alpha(pixel) < 250) {
+            if (!exterior[pixel]) return false;
+            if (alpha(pixel)) {
+                size_t row = pixel / width, column = pixel % width;
+                bool adjacentBody = false;
+                for (size_t y = row > 2 ? row - 2 : 0; y <= std::min(row + 2, size_t(height) - 1); ++y)
+                    for (size_t x = column > 2 ? column - 2 : 0; x <= std::min(column + 2, size_t(width) - 1); ++x)
+                        adjacentBody |= alpha(y * width + x) >= 250;
+                int low = 255, top = 0;
+                for (size_t c = 0; c < 3; ++c) {
+                    low = std::min(low, int(color(pixel, c)));
+                    top = std::max(top, int(color(pixel, c)));
+                }
+                // Exterior labels, detached translucent marks, and broad fades
+                // are not contour antialiasing. Even that narrow transition
+                // must retain a signal against both light and dark backing.
+                // At alpha <=32, even a white JPEG fringe contributes at most
+                // 32 levels against dark paper. Stronger marks need both tests.
+                if (!adjacentBody || alpha(pixel) > 32 && ((255 - low) * 4 < int(alpha(pixel)) ||
+                    (top - 32) * 250 < int(alpha(pixel)) * 48)) return false;
+            }
+            continue;
+        }
+        size_t row = pixel / width, column = pixel % width;
+        bool contour = row == 0 || column == 0 || row + 1 == size_t(height) || column + 1 == size_t(width);
+        for (size_t y = row ? row - 1 : 0; y <= std::min(row + 1, size_t(height) - 1); ++y)
+            for (size_t x = column ? column - 1 : 0; x <= std::min(column + 1, size_t(width) - 1); ++x)
+                contour |= alpha(y * width + x) < 250;
+        if (!contour) continue;
+        int lightContrast = 0, darkContrast = 0;
+        for (size_t c = 0; c < 3; ++c) {
+            // Keep both sides of the silhouette visible across ordinary light
+            // paper and the darkest suite backgrounds, including JPEG fringes.
+            lightContrast = std::max(lightContrast, 224 - int(color(pixel, c)));
+            darkContrast = std::max(darkContrast, int(color(pixel, c)) - 32);
+        }
+        if (lightContrast < 64 || darkContrast < 48) return false;
+    }
+    // Every interior sample has alpha >=250. Retaining its color changes it by
+    // at most five levels when white paper becomes dark; an opaque label stays
+    // exact. Only the robust exterior contour above can have larger changes.
+    return true;
+}
 
 // Bounded appearance signals, not semantic image recognition. The caller must
 // still validate the occurrence's graphics state and its rendered appearance.
@@ -120,6 +227,9 @@ inline MaskPolicy Evaluate(std::string const& pixels, int channels, int width, i
         }
         if (retained) return MaskPolicy::PreservePanel;
     }
+
+    if (IsOpaqueColoredSilhouette(pixels, channels, width, height, mask, high, middle))
+        return MaskPolicy::PreserveColorPanel;
 
     // Sparse strokes need foreground recoloring. A broad translucent gradient
     // or filled cutout cannot satisfy this support and three-step erosion test.

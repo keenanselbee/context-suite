@@ -38,7 +38,7 @@ BASELINE = 199.8
 CASES = ('rounded', 'rectangle', 'mismatched', 'thick', 'translucent',
          'source-hidden', 'intervening-paint', 'intervening-image',
          'intervening-form', 'unknown-clip', 'second-conflicting-text')
-POSITIVES = {'rounded', 'rectangle'}
+POSITIVES = {'rounded', 'rectangle', 'thick'}
 
 
 def panel(canvas, case, *, fill, stroke):

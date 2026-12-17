@@ -523,6 +523,7 @@ struct State {
     bool textPositionKnown = true;
     double lineWidth = 1;
     double miterLimit = 10;
+    int lineJoin = 0;
 };
 
 void ReadGraphicsStrokeStyle(QPDFObjectHandle entry, State* state = nullptr)
@@ -542,9 +543,9 @@ void ReadGraphicsStrokeStyle(QPDFObjectHandle entry, State* state = nullptr)
     if (state) {
         if (!width.isNull()) state->lineWidth = width.getNumericValue();
         if (!miter.isNull()) state->miterLimit = miter.getNumericValue();
+        auto join = entry.getKey("/LJ");
+        if (!join.isNull()) state->lineJoin = static_cast<int>(join.getIntValue());
     }
-    // Cap/join values remain in the original gs dictionary. Stroke bounds use
-    // the same conservative envelope as explicit J/j operators.
 }
 
 struct PaintRegion {
@@ -826,6 +827,11 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
             MoveText(x, y);
         } else if (op == "T*") {
             MoveText(0, -_state.leading);
+        } else if (op == "j" || op == "J") {
+            Require(_operands.size() == 1 && _operands[0].isInteger() &&
+                _operands[0].getIntValue() >= 0 && _operands[0].getIntValue() <= 2,
+                "Invalid PDF line style.");
+            if (op == "j") _state.lineJoin = static_cast<int>(_operands[0].getIntValue());
         } else if (op == "w") {
             Require(_operands.size() == 1 && _operands[0].isNumber(),
                 "Invalid PDF stroke width.");
@@ -1060,6 +1066,10 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
                 Require(!_operands.empty(), "Missing PDF text operand.");
                 textPresent = HasGlyphBytes(_operands.back(), op == "TJ");
                 textBounds = MeasureText(_operands.back(), op == "TJ");
+                // A measured run containing only empty outlines still advances
+                // the text matrix, but has no painted footprint. Unknown runs
+                // have invalid bounds and must retain the normal refusal path.
+                if (textBounds.valid && _lastGlyphInk.empty()) textPresent = false;
             }
             bool textFill = text && (_state.textMode == 0 || _state.textMode == 2 ||
                 _state.textMode == 4 || _state.textMode == 6);
@@ -1073,8 +1083,8 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
                 Unsupported("PDF form inherits an unknown fill color.");
             if ((textStroke || stroke) && !_state.strokeKnown)
                 Unsupported("PDF form inherits an unknown stroke color.");
-            bool visibleFill = (textFill || fill) && _state.fillAlpha > 0;
-            bool visibleStroke = (textStroke || stroke) && _state.strokeAlpha > 0;
+            bool visibleFill = (textFill && textPresent || fill) && _state.fillAlpha > 0;
+            bool visibleStroke = (textStroke && textPresent || stroke) && _state.strokeAlpha > 0;
             // RGB and calibrated colors paint all process components. DeviceGray,
             // CMYK, and spot-color overprint need a separation-aware model.
             auto clip = _state.rectangularClip;
@@ -1113,7 +1123,8 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
                 auto obstacle = text ? textBounds : _pathBounds;
                 if (visibleStroke && obstacle.valid) {
                     auto m = _state.matrix;
-                    double pad = std::max(1., _state.lineWidth * _state.miterLimit) *
+                    double pad = (_state.lineJoin && _state.lineWidth > 0 ? _state.lineWidth * .707107 :
+                        std::max(1., _state.lineWidth * _state.miterLimit)) *
                         std::max(std::abs(m[0]) + std::abs(m[2]), std::abs(m[1]) + std::abs(m[3]));
                     obstacle.left -= pad; obstacle.right += pad;
                     obstacle.bottom -= pad; obstacle.top += pad;
@@ -1147,7 +1158,7 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
                 std::vector<Bounds> strokeBounds;
                 bool linearStroke = !text && visibleStroke && AxisAlignedStrokeBounds(strokeBounds);
                 bool separateStroke = linearStroke || !text && visibleStroke &&
-                    (RoundedPanelStrokeBounds(strokeBounds) || SmoothCurveStrokeBounds(strokeBounds));
+                    (SmoothCurveStrokeBounds(strokeBounds) || RoundedPanelStrokeBounds(strokeBounds));
                 if (linearStroke && stroke && !fill && !_state.clipped &&
                     _state.strokeAlpha == 1 && Light(_state.stroke) < .38) {
                     for (auto const& segment : strokeBounds)
@@ -1158,7 +1169,10 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
                     // Include square caps and the maximum permitted miter. A
                     // clipped bound is deliberately overestimated, never trimmed.
                     auto m = _state.matrix;
-                    double pad = std::max(1., _state.lineWidth * _state.miterLimit) *
+                    // Round/bevel joins have no miter spike. This radius also
+                    // encloses square caps, including under a sheared CTM.
+                    double pad = (_state.lineJoin && _state.lineWidth > 0 ? _state.lineWidth * .707107 :
+                        std::max(1., _state.lineWidth * _state.miterLimit)) *
                         std::max(std::abs(m[0]) + std::abs(m[2]), std::abs(m[1]) + std::abs(m[3]));
                     bounds.left -= pad; bounds.right += pad;
                     bounds.bottom -= pad; bounds.top += pad;
@@ -1181,7 +1195,7 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
             if (stroke && visibleStroke && !text && !preservePaint && !_state.clipped && _state.strokeAlpha == 1 &&
                 _state.lineWidth > 0 && _state.lineWidth *
                     std::max(std::abs(_state.matrix[0]) + std::abs(_state.matrix[2]),
-                        std::abs(_state.matrix[1]) + std::abs(_state.matrix[3])) <= 2) {
+                        std::abs(_state.matrix[1]) + std::abs(_state.matrix[3])) <= 4) {
                 _panelOutlines.push_back({_pathBounds, summary.operations, PathRectangle(),
                     _state.stroke, RoundedPanelInterior(), true});
                 RequireLimit(_panelOutlines.size() <= 8192, "PDF contrast region budget exceeded.");
@@ -1229,7 +1243,8 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
                 if (textFill && !SameColor(_state.fill, _state.stroke)) textBounds.valid = false;
                 else if (textBounds.valid) {
                     auto m = _state.matrix;
-                    double pad = std::max(1., _state.lineWidth * _state.miterLimit) *
+                    double pad = (_state.lineJoin && _state.lineWidth > 0 ? _state.lineWidth * .707107 :
+                        std::max(1., _state.lineWidth * _state.miterLimit)) *
                         std::max(std::abs(m[0]) + std::abs(m[2]), std::abs(m[1]) + std::abs(m[3]));
                     textBounds.left -= pad; textBounds.right += pad;
                     textBounds.bottom -= pad; textBounds.top += pad;
@@ -1952,7 +1967,13 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
                 for (auto region : _placementPaint) {
                     RequireLimit(++comparisons <= 1000000, "PDF image composite relation budget exceeded.");
                     if (!ClipPlacement(region)) continue;
-                    if (region.operation <= image.operation) continue;
+                    // Preserve earlier vector marks exposed beside the image
+                    // as well as later annotations. The backing precedes the
+                    // entire scene, so these marks retain their paint order.
+                    // Earlier nonvector content still needs the coverage proof.
+                    if (region.operation <= image.operation &&
+                        (region.operation <= image.paperOperation || nonvector.count(region.operation) ||
+                            opaque.count(image.object) && Contains(bounds, region.bounds))) continue;
                     if (!region.bounds.valid) { safe = false; break; }
                     if (!paint.count(region.operation) && !Intersects(area, region.bounds)) continue;
                     if (nonvector.count(region.operation)) {
@@ -1987,7 +2008,7 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
                 RequireLimit(++comparisons <= 1000000, "PDF image composite relation budget exceeded.");
                 if (fill.operation <= backdrop || fill.operation >= image.operation ||
                     !(fill.rectangle || fill.clippedRectangle) || _shadingOperations.count(fill.operation) ||
-                    !SameColor(fill.sourceColor, Color{1, 1, 1}) || !fill.bounds.valid) continue;
+                    Light(fill.sourceColor) < .7 || !fill.bounds.valid) continue;
                 bool covers = area.left >= fill.bounds.left - .001 && area.bottom >= fill.bounds.bottom - .001 &&
                     area.right <= fill.bounds.right + .001 && area.top <= fill.bounds.top + .001;
                 auto expandedArea = area;
@@ -1995,7 +2016,8 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
                     // An image can slightly overhang a local white panel onto
                     // implicit white paper. Extend only across a proved clear
                     // original backdrop; no earlier visible paint may be hidden.
-                    if (image.paperOperation || !SameColor(image.paper, Color{1, 1, 1}) ||
+                    if (!SameColor(fill.sourceColor, Color{1, 1, 1}) ||
+                        image.paperOperation || !SameColor(image.paper, Color{1, 1, 1}) ||
                         !Intersects(fill.bounds, bounds)) continue;
                     Include(expandedArea, fill.bounds.left, fill.bounds.bottom);
                     Include(expandedArea, fill.bounds.right, fill.bounds.top);
@@ -2017,16 +2039,26 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
             }
             if (localPaper) area = extendedPaper ? extendedArea : localPaper->bounds;
             else {
-                area.left = std::max(_pageBox[0], area.left - 1);
-                area.bottom = std::max(_pageBox[1], area.bottom - 1);
-                area.right = std::min(_pageBox[2], area.right + 1);
-                area.top = std::min(_pageBox[3], area.top + 1);
+                // Keep the margin beyond the page edge too. The page clips
+                // it when rendered, while the source ink remains strictly
+                // inside its backing after matrix/coordinate serialization.
+                area.left -= 1;
+                area.bottom -= 1;
+                area.right += 1;
+                area.top += 1;
             }
             // A local opaque white panel can also contain vector marks drawn
             // before the image. Preserve that complete original-color scene,
             // including every footprint of each admitted operation.
             if (localPaper) {
                 std::set<size_t> earlier;
+                std::set<size_t> borders;
+                for (auto const& outline : _panelOutlines) {
+                    RequireLimit(++comparisons <= 1000000, "PDF image composite relation budget exceeded.");
+                    if (MatchingPanelOutline(*localPaper, outline) && outline.operation < image.operation &&
+                        Contrast(outline.sourceColor, Paper) >= std::min(3., Contrast(outline.sourceColor, image.paper)))
+                        borders.insert(outline.operation);
+                }
                 auto within = [&](Bounds value) {
                     return value.valid && value.left >= area.left && value.right <= area.right &&
                         value.bottom >= area.bottom && value.top <= area.top;
@@ -2037,6 +2069,25 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
                         region.operation >= image.operation) continue;
                     if (!region.bounds.valid) { safe = false; break; }
                     if (!Intersects(area, region.bounds)) continue;
+                    if (region.stroke && borders.count(region.operation)) {
+                        // The outline keeps its original contrast against the
+                        // retained panel. Its exposed outer half must remain
+                        // on unchanged-color paper or a recolored paper region.
+                        for (auto other : _placementPaint) {
+                            RequireLimit(++comparisons <= 1000000, "PDF image composite relation budget exceeded.");
+                            if (other.operation <= image.paperOperation || other.operation == backdrop ||
+                                borders.count(other.operation) || !ClipPlacement(other)) continue;
+                            if (!other.bounds.valid) { safe = false; break; }
+                            if (!Intersects(region.bounds, other.bounds)) continue;
+                            Bounds overlap{std::max(region.bounds.left, other.bounds.left),
+                                std::max(region.bounds.bottom, other.bounds.bottom),
+                                std::min(region.bounds.right, other.bounds.right),
+                                std::min(region.bounds.top, other.bounds.top), true};
+                            if (!within(overlap)) { safe = false; break; }
+                        }
+                        earlier.insert(region.operation);
+                        continue;
+                    }
                     if (nonvector.count(region.operation) || !within(region.bounds)) {
                         safe = false; break;
                     }
@@ -2045,6 +2096,7 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
                 for (auto region : _placementPaint) {
                     RequireLimit(++comparisons <= 1000000, "PDF image composite relation budget exceeded.");
                     if (!ClipPlacement(region) || !earlier.count(region.operation)) continue;
+                    if (region.stroke && borders.count(region.operation)) continue;
                     if (!within(region.bounds)) { safe = false; break; }
                 }
                 if (safe) paint.insert(earlier.begin(), earlier.end());
@@ -2490,6 +2542,210 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
         }
     }
 
+    AnnotatedImageComposite RetainedVectorComposite(Bounds seed = {}) const
+    {
+        AnnotatedImageComposite result;
+        if (_pageArea <= 0 || summary.photoSceneStart || summary.hasForm || !_fractionalFills.empty()) return result;
+        Bounds area = seed;
+        size_t comparisons = 0;
+        for (size_t i = 0; !seed.valid && i < _lightText.size(); ++i) {
+            auto text = _lightText[i];
+            double width = _pageBox[2] - _pageBox[0], height = _pageBox[3] - _pageBox[1];
+            // A small lower-margin label can cross a table's page-edge cell.
+            // Keep this fallback local to that layout; ordinary unproved
+            // foreground/background relationships retain their refusal.
+            if (!text.valid || text.top > _pageBox[1] + height * .08 ||
+                text.right - text.left > width * .1 || text.top - text.bottom > height * .05) continue;
+            for (auto const& panel : _regions) {
+                RequireLimit(++comparisons <= 1000000, "PDF vector composite relation budget exceeded.");
+                if (panel.operation <= _paperOperation || panel.operation >= _textOperations[i] || !panel.rectangle ||
+                    std::abs(panel.bounds.right - _pageBox[2]) > .001 ||
+                    !Intersects(panel.bounds, _lightText[i]) || PanelContainsText(panel, i, comparisons)) continue;
+                Include(area, panel.bounds.left, panel.bounds.bottom);
+                Include(area, panel.bounds.right, panel.bounds.top);
+                Include(area, _lightText[i].left, _lightText[i].bottom);
+                Include(area, _lightText[i].right, _lightText[i].top);
+            }
+        }
+        if (!area.valid) return result;
+        std::set<size_t> nonvector = _shadingOperations;
+        for (auto const& image : _imagePlacements) nonvector.insert(image.operation);
+        for (auto const& form : _formPlacements) nonvector.insert(form.operation);
+        auto within = [](Bounds outer, Bounds inner) {
+            return outer.valid && inner.valid && inner.left >= outer.left && inner.right <= outer.right &&
+                inner.bottom >= outer.bottom && inner.top <= outer.top;
+        };
+        // Reuse an existing flat backing by proving actual source paint fits
+        // its exact boundary. Never inflate or quantize that backing itself.
+        for (auto const& backing : _fills) {
+            RequireLimit(++comparisons <= 1000000, "PDF vector composite relation budget exceeded.");
+            if (backing.operation <= _paperOperation || !backing.rectangle || Light(backing.sourceColor) < .7 ||
+                !within(backing.bounds, area) || (backing.bounds.right - backing.bounds.left) *
+                (backing.bounds.top - backing.bounds.bottom) > _pageArea * .65) continue;
+            AnnotatedImageComposite existing;
+            bool safe = true, recorded = false;
+            for (auto paint : _placementPaint) {
+                RequireLimit(++comparisons <= 1000000, "PDF vector composite relation budget exceeded.");
+                if (paint.operation <= _paperOperation || !ClipPlacement(paint)) continue;
+                if (!paint.bounds.valid) { safe = false; break; }
+                if (paint.operation == backing.operation) {
+                    if (paint.stroke || paint.text || !within(backing.bounds, paint.bounds)) { safe = false; break; }
+                    recorded = true;
+                    continue;
+                }
+                if (!Intersects(backing.bounds, paint.bounds)) continue;
+                if (paint.operation < backing.operation || nonvector.count(paint.operation) ||
+                    !within(backing.bounds, paint.bounds)) { safe = false; break; }
+                existing.paint.insert(paint.operation);
+            }
+            // An admitted operator may have disconnected parts outside the
+            // rectangle. Every one of its visible footprints must fit.
+            for (auto paint : _placementPaint) {
+                RequireLimit(++comparisons <= 1000000, "PDF vector composite relation budget exceeded.");
+                if (!existing.paint.count(paint.operation) || !ClipPlacement(paint)) continue;
+                if (!within(backing.bounds, paint.bounds)) { safe = false; break; }
+            }
+            if (safe && recorded && !existing.paint.empty()) {
+                existing.paint.insert(backing.operation);
+                return existing;
+            }
+        }
+        area.left = std::max(_pageBox[0], area.left - 1);
+        area.bottom = std::max(_pageBox[1], area.bottom - 1);
+        area.right = std::min(_pageBox[2], area.right + 1);
+        area.top = std::min(_pageBox[3], area.top + 1);
+        bool expanded = true;
+        while (expanded) {
+            expanded = false;
+            // Match Number's six-decimal serialization outward, then include
+            // any paint touched by that enlargement in the same closure.
+            area.left = std::floor(area.left * 1000000) / 1000000;
+            area.bottom = std::floor(area.bottom * 1000000) / 1000000;
+            area.right = std::ceil(area.right * 1000000) / 1000000;
+            area.top = std::ceil(area.top * 1000000) / 1000000;
+            for (auto paint : _placementPaint) {
+                RequireLimit(++comparisons <= 1000000, "PDF vector composite relation budget exceeded.");
+                if (paint.operation <= _paperOperation || !ClipPlacement(paint)) continue;
+                if (!paint.bounds.valid) return {};
+                if (!result.paint.count(paint.operation) && !Intersects(area, paint.bounds)) continue;
+                if (nonvector.count(paint.operation)) return {};
+                expanded |= result.paint.insert(paint.operation).second;
+                auto prior = area;
+                Include(area, paint.bounds.left, paint.bounds.bottom);
+                Include(area, paint.bounds.right, paint.bounds.top);
+                expanded |= prior.left != area.left || prior.bottom != area.bottom ||
+                    prior.right != area.right || prior.top != area.top;
+            }
+            if ((area.right - area.left) * (area.top - area.bottom) > _pageArea * .65) return {};
+        }
+        // This fallback preserves a complete, isolated vector scene on its
+        // original flat paper. It cannot hide or recolor any earlier mark: all
+        // intersecting operations after the paper are included above.
+        Color paper = _paperColor;
+        bool existing = false;
+        for (auto const& fill : _fills) {
+            RequireLimit(++comparisons <= 1000000, "PDF vector composite relation budget exceeded.");
+            if (fill.operation <= _paperOperation || !fill.rectangle || Light(fill.sourceColor) < .7 ||
+                fill.bounds.left > area.left || fill.bounds.right < area.right ||
+                fill.bounds.bottom > area.bottom || fill.bounds.top < area.top) continue;
+            bool first = true;
+            for (auto paint : _placementPaint) {
+                RequireLimit(++comparisons <= 1000000, "PDF vector composite relation budget exceeded.");
+                if (paint.operation <= _paperOperation || paint.operation >= fill.operation || !ClipPlacement(paint)) continue;
+                if (!paint.bounds.valid || Intersects(area, paint.bounds)) { first = false; break; }
+            }
+            if (first) { paper = fill.sourceColor; existing = true; break; }
+        }
+        if (Light(paper) < .7) return {};
+        if (!existing) {
+            auto& backing = result.backings[_paperOperation];
+            backing.color = paper;
+            backing.pageCoordinates = true;
+            backing.rectangles.push_back(area);
+        }
+        return result;
+    }
+
+    std::set<int> StableImageBackdrops(std::set<size_t> const& unchangedPaint) const
+    {
+        std::set<int> result, ambiguous;
+        size_t comparisons = 0;
+        for (auto const& image : _imagePlacements) {
+            auto bounds = ImageRegionBounds(image, {0, 0, 1, 1, true});
+            bool safe = image.paperOperation && SameColor(image.paper, Paper) && bounds.valid &&
+                !image.pathPending && (!image.clipped || image.rectangularClip.valid);
+            for (auto paint : _placementPaint) {
+                RequireLimit(++comparisons <= 1000000, "PDF stable-image backdrop budget exceeded.");
+                if (paint.operation <= image.paperOperation || paint.operation >= image.operation ||
+                    unchangedPaint.count(paint.operation) || !ClipPlacement(paint)) continue;
+                if (!paint.bounds.valid || Intersects(bounds, paint.bounds)) { safe = false; break; }
+            }
+            if (safe) result.insert(image.object);
+            else ambiguous.insert(image.object);
+        }
+        for (int object : ambiguous) result.erase(object);
+        return result;
+    }
+
+    std::set<size_t> RetainedOpaqueOverlays(std::set<int> const& images) const
+    {
+        std::set<size_t> result;
+        size_t comparisons = 0;
+        std::set<size_t> nonvector = _shadingOperations;
+        for (auto const& placement : _imagePlacements) nonvector.insert(placement.operation);
+        for (auto const& placement : _formPlacements) nonvector.insert(placement.operation);
+        for (auto const& fractional : _fractionalFills) nonvector.insert(fractional.region.operation);
+        for (auto const& image : _imagePlacements) {
+            if (!images.count(image.object)) continue;
+            auto imageBounds = ImageRegionBounds(image, {0, 0, 1, 1, true});
+            for (auto const& fill : _fills) {
+                RequireLimit(++comparisons <= 1000000, "PDF overlay relation budget exceeded.");
+                if (fill.operation <= image.operation || !fill.rectangle ||
+                    _shadingOperations.count(fill.operation) || Light(fill.sourceColor) < .7 ||
+                    !Intersects(imageBounds, fill.bounds) ||
+                    (fill.bounds.right - fill.bounds.left) * (fill.bounds.top - fill.bounds.bottom) > _pageArea * .5)
+                    continue;
+                std::set<size_t> paint{fill.operation};
+                std::set<size_t> outlines;
+                for (auto const& outline : _panelOutlines) {
+                    RequireLimit(++comparisons <= 1000000, "PDF overlay relation budget exceeded.");
+                    if (MatchingPanelOutline(fill, outline) && SameColor(fill.sourceColor, outline.sourceColor)) {
+                        paint.insert(outline.operation);
+                        outlines.insert(outline.operation);
+                    }
+                }
+                bool safe = true;
+                // Keep a bounded opaque cover, its same-color border, and
+                // wholly contained vector labels together. Any crossing or
+                // nonvector overlay still needs the complete composite proof.
+                for (auto const& other : _placementPaint) {
+                    RequireLimit(++comparisons <= 1000000, "PDF overlay relation budget exceeded.");
+                    if (other.operation <= fill.operation || paint.count(other.operation)) continue;
+                    if (!other.bounds.valid) { safe = false; break; }
+                    if (!Intersects(fill.bounds, other.bounds)) continue;
+                    if (nonvector.count(other.operation) || !Contains(fill.bounds, other.bounds)) {
+                        safe = false; break;
+                    }
+                    paint.insert(other.operation);
+                }
+                for (auto const& part : _placementPaint) {
+                    if (!paint.count(part.operation)) continue;
+                    if ((part.operation != fill.operation || part.stroke || part.text) && !outlines.count(part.operation) &&
+                        !Contains(fill.bounds, part.bounds)) {
+                        safe = false; break;
+                    }
+                    for (auto const& other : _placementPaint) {
+                        RequireLimit(++comparisons <= 1000000, "PDF overlay relation budget exceeded.");
+                        if (other.operation <= fill.operation || paint.count(other.operation)) continue;
+                        if (!other.bounds.valid || Intersects(part.bounds, other.bounds)) { safe = false; break; }
+                    }
+                }
+                if (safe) result.insert(paint.begin(), paint.end());
+            }
+        }
+        return result;
+    }
+
     void ValidateRetainedPanelText(std::set<int> const& panels,
         std::set<size_t> const& unchangedPaint, std::set<int> const& retainedImages,
         std::set<int> const& backedImages) const
@@ -2564,22 +2820,125 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
         }
     }
 
+    Bounds ResolvePanelText(ContrastPlan const& plan, std::map<size_t, Color>& colors,
+        std::set<size_t> const& preserved = {}) const
+    {
+        Bounds unresolved;
+        size_t comparisons = 0;
+        auto foreground = ResolveLightRules();
+        for (size_t i = 0; i < _lightText.size(); ++i) {
+            auto operation = _textOperations[i];
+            if (preserved.count(operation) || colors.count(operation) ||
+                !_lightText[i].valid || _textGlyphs[i].empty()) continue;
+            PaintRegion const* backing = nullptr;
+            for (auto fill = _fills.rbegin(); fill != _fills.rend(); ++fill) {
+                RequireLimit(++comparisons <= 1000000, "PDF panel-text relation budget exceeded.");
+                if (fill->operation < operation && OpaquePanelShape(*fill) &&
+                    PanelContainsText(*fill, i, comparisons)) { backing = &*fill; break; }
+            }
+            if (!backing) continue;
+            auto background = colors.find(backing->operation);
+            auto target = background != colors.end() ? background->second : Recolor(backing->sourceColor,
+                foreground.count(backing->operation) ||
+                PaletteForeground(backing->sourceColor) && !plan.fills.count(backing->operation) ||
+                Light(backing->sourceColor) < .38 && !PalettePanel(backing->sourceColor) &&
+                    !plan.fills.count(backing->operation), false);
+            auto ink = Recolor(_textColors[i], true, false);
+            double required = std::min(4.5, Contrast(_textColors[i], backing->sourceColor));
+            if (required < 1.5 || Contrast(ink, target) + .00001 >= required) continue;
+            bool safe = true, recorded = false;
+            for (auto paint : _placementPaint) {
+                RequireLimit(++comparisons <= 1000000, "PDF panel-text relation budget exceeded.");
+                if (paint.operation < backing->operation ||
+                    paint.operation == backing->operation && !paint.stroke || !ClipPlacement(paint)) continue;
+                if (paint.operation == operation) {
+                    recorded = true;
+                    if (!paint.text || paint.stroke) { safe = false; break; }
+                    continue;
+                }
+                if (!paint.bounds.valid) { safe = false; break; }
+                for (auto const& glyph : _textGlyphs[i]) {
+                    RequireLimit(++comparisons <= 1000000, "PDF panel-text relation budget exceeded.");
+                    if (Intersects(glyph, paint.bounds)) { safe = false; break; }
+                }
+                if (!safe) break;
+            }
+            // Colored panel backgrounds can need brighter colored lettering
+            // than bare paper. Keep the hue and use the stable upper ink tone.
+            auto brighter = Tone(_textColors[i], .8);
+            if (safe && recorded && Contrast(brighter, target) + .00001 >= required)
+                colors.emplace(operation, brighter);
+            else {
+                Include(unresolved, backing->bounds.left, backing->bounds.bottom);
+                Include(unresolved, backing->bounds.right, backing->bounds.top);
+            }
+        }
+        return unresolved;
+    }
+
+    std::set<size_t> PaperPanelOutlines(size_t& comparisons) const
+    {
+        std::set<size_t> result;
+        for (auto const& fill : _fills) {
+            RequireLimit(++comparisons <= 1000000, "PDF contrast relation budget exceeded.");
+            if (fill.operation <= _paperOperation || !fill.rectangle || !OpaquePanelShape(fill) ||
+                !(Light(_paperColor) >= .7 && SameColor(fill.sourceColor, _paperColor) ||
+                    PalettePanel(fill.sourceColor))) continue;
+            for (auto const& outline : _panelOutlines) {
+                RequireLimit(++comparisons <= 1000000, "PDF contrast relation budget exceeded.");
+                if (!MatchingPanelOutline(fill, outline) || !SameColor(fill.sourceColor, outline.sourceColor)) continue;
+                bool safe = true, recorded = false;
+                for (auto const& part : _placementPaint) {
+                    RequireLimit(++comparisons <= 1000000, "PDF contrast relation budget exceeded.");
+                    if (part.operation != outline.operation || !part.stroke) continue;
+                    recorded = true;
+                    if (!part.bounds.valid) { safe = false; break; }
+                    for (auto const& other : _placementPaint) {
+                        RequireLimit(++comparisons <= 1000000, "PDF contrast relation budget exceeded.");
+                        if (other.operation <= fill.operation || other.operation == outline.operation) continue;
+                        if (!other.bounds.valid || Intersects(part.bounds, other.bounds)) { safe = false; break; }
+                    }
+                    if (!safe) break;
+                }
+                if (safe && recorded) result.insert(outline.operation);
+            }
+        }
+        return result;
+    }
+
     ContrastPlan ResolveContrast() const
     {
         ContrastPlan plan;
         auto& retained = plan.fills;
+        size_t comparisons = 0;
+        // Opaque paper-colored covers have no distinct same-color frame.
+        // Keep an isolated matching outline in the same background role.
+        plan.strokes = PaperPanelOutlines(comparisons);
         if (_regions.empty() || _lightText.empty()) return plan;
         for (auto const& region : _regions)
             if (!region.bounds.valid)
                 Unsupported("Unbounded dark fill and light text need contrast-aware recoloring.");
-        size_t comparisons = 0;
         auto preservedOutlines = PreservedPanelOutlines(comparisons);
         OccludedTextPlan occluded;
         for (auto const& text : _lightText) {
             if (!text.valid)
                 Unsupported("Light text with a dark filled region needs measurable bounds for contrast-aware recoloring.");
             size_t containing = 0;
+            PaintRegion const* backingPanel = nullptr;
+            std::set<size_t> redundantPanels;
             auto textColor = _textColors.at(&text - _lightText.data());
+            std::set<size_t> hiddenRegions;
+            for (auto const& region : _regions) {
+                for (auto const& image : _imagePlacements) {
+                    RequireLimit(++comparisons <= 1000000, "PDF contrast relation budget exceeded.");
+                    if (image.operation <= region.operation ||
+                        image.operation >= _textOperations.at(&text - _lightText.data()) ||
+                        !image.opaque || image.pathPending || image.matrix[1] != 0 || image.matrix[2] != 0 ||
+                        (image.clipped && !image.rectangularClip.valid)) continue;
+                    if (Contains(ImageRegionBounds(image, {0, 0, 1, 1, true}), region.bounds))
+                        hiddenRegions.insert(region.operation);
+                }
+            }
             auto unchangedRelationship = [&](PaintRegion const& region) {
                 return SameColor(textColor, region.sourceColor) ||
                     (PalettePanel(region.sourceColor) &&
@@ -2589,6 +2948,7 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
             bool needsBackground = false;
             for (auto const& region : _regions) {
                 RequireLimit(++comparisons <= 1'000'000, "PDF contrast relation budget exceeded.");
+                if (hiddenRegions.count(region.operation)) continue;
                 if (region.operation > _textOperations.at(&text - _lightText.data()) &&
                     OpaquePanelShape(region) && Intersects(text, region.bounds))
                     occluded.fills[region.operation].insert(&text - _lightText.data());
@@ -2596,7 +2956,9 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
                 // Do not expose source glyphs hidden against that background.
                 if (PalettePanel(region.sourceColor) && Contrast(textColor, region.sourceColor) < 1.5 &&
                     Intersects(text, region.bounds))
+                {
                     Unsupported("Ambiguous dark fill and light text need contrast-aware recoloring.");
+                }
                 if (Intersects(text, region.bounds) && !unchangedRelationship(region)) needsBackground = true;
             }
             if (!needsBackground) {
@@ -2617,6 +2979,7 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
                     !IsFullPage(fill->bounds) && !SameColor(textColor, fill->sourceColor) &&
                     PanelContainsText(*fill, &text - _lightText.data(), comparisons)) {
                     containing = fill->operation;
+                    backingPanel = &*fill;
                     break;
                 }
             }
@@ -2627,7 +2990,19 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
                 RequireLimit(++comparisons <= 1'000'000,
                     "PDF contrast relation budget exceeded.");
                 if (!Intersects(text, region.bounds)) continue;
+                if (hiddenRegions.count(region.operation)) continue;
                 if (containing && region.operation <= containing) continue;
+                // Syntax-highlighted text can have per-run backgrounds that
+                // end above descenders while a larger identical card covers
+                // all ink. Both opaque fills must receive the same palette.
+                if (backingPanel && region.operation < _textOperations.at(&text - _lightText.data()) &&
+                    (region.rectangle || !region.interior.empty()) &&
+                    SameColor(region.sourceColor, backingPanel->sourceColor) &&
+                    PanelContainsInk(*backingPanel, region.bounds, comparisons)) {
+                    redundantPanels.insert(region.operation);
+                    retained.insert(region.operation);
+                    continue;
+                }
                 if (region.operation > _textOperations.at(&text - _lightText.data()) && OpaquePanelShape(region)) {
                     // A later opaque card hides earlier ink. Its final role
                     // depends on later labels, so validate the finished plan.
@@ -2670,6 +3045,7 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
                         "PDF contrast relation budget exceeded.");
                     if (fill.text && SameColor(fill.sourceColor, textColor) &&
                         SameColor(Recolor(fill.sourceColor, true, false), Recolor(textColor, true, false))) continue;
+                    if (!fill.stroke && !fill.text && redundantPanels.count(fill.operation)) continue;
                     auto outline = preservedOutlines.find(fill.operation);
                     if (fill.stroke && outline != preservedOutlines.end() && outline->second == containing) continue;
                     if ((fill.operation > containing || fill.operation == containing && fill.stroke) &&
@@ -2754,21 +3130,24 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
         // Ordinary white labels on filled panels do not establish this motif.
         for (auto const& stroke : _knockoutStrokes) {
             RequireLimit(++_overprintComparisons <= 1000000, "PDF overprint relation budget exceeded.");
-            bool overlaps = false;
             for (auto const& glyph : _lastGlyphInk) {
                 RequireLimit(++_overprintComparisons <= 1000000, "PDF overprint relation budget exceeded.");
-                overlaps |= Intersects(glyph, stroke.bounds);
-            }
-            if (!overlaps) continue;
-            bool covered = false;
-            for (auto const& fill : _fills) {
-                RequireLimit(++_overprintComparisons <= 1000000, "PDF overprint relation budget exceeded.");
-                if (fill.operation > stroke.operation && fill.rectangle && Contains(fill.bounds, stroke.bounds)) {
-                    covered = true;
-                    break;
+                if (!Intersects(glyph, stroke.bounds)) continue;
+                Bounds overlap{std::max(glyph.left, stroke.bounds.left), std::max(glyph.bottom, stroke.bounds.bottom),
+                    std::min(glyph.right, stroke.bounds.right), std::min(glyph.top, stroke.bounds.top), true};
+                bool covered = false;
+                for (auto const& fill : _fills) {
+                    RequireLimit(++_overprintComparisons <= 1000000, "PDF overprint relation budget exceeded.");
+                    // A later opaque table cell can hide just the intersecting
+                    // border segment. Uncovered portions outside this glyph
+                    // cannot be erased by the glyph and need no such proof.
+                    if (fill.operation > stroke.operation && fill.rectangle && Contains(fill.bounds, overlap)) {
+                        covered = true;
+                        break;
+                    }
                 }
+                if (!covered) Unsupported("PDF knockout text over prior strokes is unsupported.");
             }
-            if (!covered) Unsupported("PDF knockout text over prior strokes is unsupported.");
         }
     }
 
@@ -3470,14 +3849,36 @@ class ContentRewrite final : public QPDFObjectHandle::ParserCallbacks {
         }
         double pad = _state.lineWidth * .500001 *
             std::max(std::abs(m[0]) + std::abs(m[2]), std::abs(m[1]) + std::abs(m[3]));
-        for (size_t i = 0; i < end; i += 3) {
+        double scale = 1;
+        for (auto point : _curvePoints)
+            scale = std::max({scale, std::abs(point[0]), std::abs(point[1])});
+        double extent = pad + scale * std::numeric_limits<double>::epsilon() * 128;
+        auto enclose = [&](auto&& self, std::array<std::array<double, 2>, 4> const& points,
+            unsigned depth) -> void {
+            if (depth) {
+                auto midpoint = [](auto a, auto b) {
+                    return std::array<double, 2>{(a[0] + b[0]) * .5, (a[1] + b[1]) * .5};
+                };
+                auto a = midpoint(points[0], points[1]), b = midpoint(points[1], points[2]);
+                auto c = midpoint(points[2], points[3]), d = midpoint(a, b), e = midpoint(b, c);
+                auto center = midpoint(d, e);
+                self(self, {points[0], a, d, center}, depth - 1);
+                self(self, {center, e, c, points[3]}, depth - 1);
+                return;
+            }
             Bounds bounds;
-            for (size_t j = i; j <= i + 3; ++j)
-                Include(bounds, _curvePoints[j][0], _curvePoints[j][1]);
-            bounds.left -= pad; bounds.right += pad;
-            bounds.bottom -= pad; bounds.top += pad;
+            for (auto point : points) {
+                Include(bounds, point[0], point[1]);
+            }
+            bounds.left -= extent; bounds.right += extent;
+            bounds.bottom -= extent; bounds.top += extent;
             result.push_back(bounds);
-        }
+        };
+        // Eight exact subcurves per cubic keep the convex-hull proof bounded
+        // without treating the clear interior of an ellipse as painted ink.
+        // The source path is unchanged; subdivision only tightens inspection.
+        for (size_t i = 0; i < end; i += 3)
+            enclose(enclose, {_curvePoints[i], _curvePoints[i + 1], _curvePoints[i + 2], _curvePoints[i + 3]}, 3);
         return true;
     }
 
@@ -3657,6 +4058,7 @@ struct Counts {
     std::set<int> backedImages;
     std::set<int> retainedPanelObjects;
     std::set<int> softPanelObjects;
+    std::set<int> stableBackdropObjects;
     std::map<int, FormContrast> formContrast;
     std::map<int, MaskSupport> sparseMasks;
     std::map<int, DiagramSupport> diagramImages;
@@ -3892,7 +4294,11 @@ bool PreservesImageInkContrast(std::string const& source, size_t channels,
                         int(static_cast<unsigned char>(source[next * channels + c]))) > 8) smooth = false;
                 if (smooth && targetContrast >= 3 && palePair(pixel, next)) ++inventedEdges[tile];
                 bool weak = targetContrast < 3;
-                if (sourceContrast >= 3 && weak && localColored * 4 >= localRows * localColumns &&
+                // Do not further erase an already faint white label on a
+                // colored panel merely because its source contrast is below 3.
+                if (((sourceContrast >= 3 && weak) ||
+                    (sourceContrast >= 1.5 && weak && targetContrast * 5 < sourceContrast * 4)) &&
+                    localColored * 4 >= localRows * localColumns &&
                     ((white(pixel) && colored(next)) || (colored(pixel) && white(next))))
                     ++lostWhiteColorEdges[tile];
                 if (sourceContrast < 4.5) continue;
@@ -3962,6 +4368,17 @@ QPDFObjectHandle CloneImage(QPDFObjectHandle image, Counts& counts, unsigned dep
         AccountRetainedImage(counts, retainedBudget);
         ++counts.preservedImages;
         counts.retainedImageObjects.insert(image.getObjectID());
+        return image;
+    }
+    if (depth == 0 && counts.stableBackdropObjects.count(image.getObjectID())) {
+        // The original dark paper and every intersecting earlier vector paint
+        // are unchanged by this exact rewrite. Retaining image/mask bytes then
+        // preserves their composite, including already-converted diagram ink.
+        ValidateRetainedImage(image, retainedBudget);
+        AccountRetainedImage(counts, retainedBudget);
+        ++counts.preservedImages;
+        counts.retainedImageObjects.insert(image.getObjectID());
+        counts.retainedPanelObjects.insert(image.getObjectID());
         return image;
     }
     bool retainedJpeg = IsOpaqueRetainedJpeg(image, retainedBudget);
@@ -4935,6 +5352,54 @@ Plan Inspect(QPDF& pdf, bool convert)
                 AccountDecoded(plan.counts, localInspection->summary.decodedFontBytes);
                 AccountRetainedImage(plan.counts, localInspection->summary.retainedImageProbe);
             }
+            AnnotatedImageComposite vectorComposite;
+            ContrastPlan retained;
+            try {
+                retained = (localInspection ? *localInspection : initial).ResolveContrast();
+            } catch (Problem const& problem) {
+                if (problem.code != 3) throw;
+                vectorComposite = (localInspection ? *localInspection : initial).RetainedVectorComposite();
+                if (vectorComposite.paint.empty()) throw;
+                localPhotos.paintOperations.insert(vectorComposite.paint.begin(), vectorComposite.paint.end());
+                localInspection = std::make_unique<ContentRewrite>(width * height, false, resources,
+                    pageBox, false, std::set<size_t>{}, std::set<size_t>{}, std::map<size_t, Color>{},
+                    localPhotos.paintOperations);
+                helper.parsePageContents(localInspection.get());
+                AccountOperations(plan.counts, localInspection->summary.operations);
+                AccountDecoded(plan.counts, localInspection->summary.decodedFontBytes);
+                AccountRetainedImage(plan.counts, localInspection->summary.retainedImageProbe);
+                retained = localInspection->ResolveContrast();
+            }
+            {
+                auto& candidate = localInspection ? *localInspection : initial;
+                auto colors = candidate.ResolveFractionalFills();
+                auto seed = candidate.ResolvePanelText(retained, colors);
+                if (seed.valid) {
+                    // A crossing annotation can prevent safe text-only tone
+                    // changes. Preserve the complete original vector scene,
+                    // proving closure against all source paint, including any
+                    // scene already retained by an earlier planning step.
+                    auto composite = initial.RetainedVectorComposite(seed);
+                    if (!composite.paint.empty()) {
+                        localPhotos.paintOperations.insert(composite.paint.begin(), composite.paint.end());
+                        for (auto const& [operation, backing] : composite.backings) {
+                            auto& merged = vectorComposite.backings[operation];
+                            merged.color = backing.color;
+                            merged.pageCoordinates = backing.pageCoordinates;
+                            merged.rectangles.insert(merged.rectangles.end(),
+                                backing.rectangles.begin(), backing.rectangles.end());
+                        }
+                        localInspection = std::make_unique<ContentRewrite>(width * height, false, resources,
+                            pageBox, false, std::set<size_t>{}, std::set<size_t>{}, std::map<size_t, Color>{},
+                            localPhotos.paintOperations);
+                        helper.parsePageContents(localInspection.get());
+                        AccountOperations(plan.counts, localInspection->summary.operations);
+                        AccountDecoded(plan.counts, localInspection->summary.decodedFontBytes);
+                        AccountRetainedImage(plan.counts, localInspection->summary.retainedImageProbe);
+                        retained = localInspection->ResolveContrast();
+                    }
+                }
+            }
             auto& inspection = localInspection ? *localInspection : initial;
             bool photoScene = inspection.summary.photoSceneStart != 0;
             plan.photoScenes.push_back(photoScene);
@@ -4943,8 +5408,8 @@ Plan Inspect(QPDF& pdf, bool convert)
             plan.counts.formContrast.clear();
             plan.counts.resourcePaletteChanges = false;
             auto priorRecoloredImages = plan.counts.recoloredImages;
-            auto retained = inspection.ResolveContrast();
             auto fractional = inspection.ResolveFractionalFills();
+            inspection.ResolvePanelText(retained, fractional);
             plan.counts.diagramImages.clear();
             plan.counts.recoloredImageObjects.clear();
             plan.counts.sparseMasks.clear();
@@ -4980,6 +5445,14 @@ Plan Inspect(QPDF& pdf, bool convert)
             plan.counts.annotatedImages.clear();
             plan.counts.compositeImages.clear();
             auto preservedPaint = localPhotos.paintOperations;
+            ContentRewrite backdropPreview(width * height, true, resources, pageBox, false, retained.fills,
+                inspection.ResolveLightRules(), fractional, preservedPaint, retained.strokes, {},
+                retained.preservedStrokes);
+            helper.parsePageContents(&backdropPreview);
+            AccountOperations(plan.counts, backdropPreview.summary.operations);
+            AccountDecoded(plan.counts, backdropPreview.summary.decodedFontBytes);
+            AccountRetainedImage(plan.counts, backdropPreview.summary.retainedImageProbe);
+            plan.counts.stableBackdropObjects = inspection.StableImageBackdrops(backdropPreview.unchangedVectorPaint);
             for (auto const& scene : annotated) {
                 plan.counts.annotatedImages.insert(scene.first);
             }
@@ -4990,6 +5463,8 @@ Plan Inspect(QPDF& pdf, bool convert)
                 inspection.ValidateSoftPanelPlacements(plan.counts.diagramImages, plan.counts.softPanelObjects);
                 inspection.ValidateImageText(plan.counts.recoloredImageObjects, plan.counts.diagramImages);
                 if (!plan.counts.retainedPanelObjects.empty()) {
+                    auto overlays = inspection.RetainedOpaqueOverlays(plan.counts.retainedPanelObjects);
+                    preservedPaint.insert(overlays.begin(), overlays.end());
                     ContentRewrite preview(width * height, true, resources, pageBox, false, retained.fills,
                         inspection.ResolveLightRules(), fractional, preservedPaint, retained.strokes, {},
                         retained.preservedStrokes);
@@ -5030,7 +5505,7 @@ Plan Inspect(QPDF& pdf, bool convert)
             for (auto const& scene : annotated)
                 if (plan.counts.annotatedImages.count(scene.first))
                     preservedPaint.insert(scene.second.begin(), scene.second.end());
-            std::map<size_t, ImageBacking> pageBackings;
+            auto pageBackings = vectorComposite.backings;
             for (auto const& [object, composite] : composites) {
                 if (!plan.counts.compositeImages.count(object)) continue;
                 preservedPaint.insert(composite.paint.begin(), composite.paint.end());
@@ -5048,6 +5523,9 @@ Plan Inspect(QPDF& pdf, bool convert)
                     auto const& text = islandText[island.first];
                     preservedPaint.insert(text.begin(), text.end());
                 }
+            auto checkedColors = fractional;
+            if (inspection.ResolvePanelText(retained, checkedColors, preservedPaint).valid || checkedColors != fractional)
+                Unsupported("PDF panel text has unresolved local contrast.");
             plan.retainedImageObjects.push_back(plan.counts.retainedImageObjects);
             ContentRewrite rewritten(width * height, true, resources, pageBox, false, retained.fills,
                 inspection.ResolveLightRules(), fractional, preservedPaint, retained.strokes, imageBackings,
@@ -5099,7 +5577,9 @@ void VerifyRepeatableOutput(std::shared_ptr<Buffer> const& output)
             reinterpret_cast<char const*>(output->getBuffer()), output->getSize());
         auto repeated = Inspect(repeat, false);
         if (repeated.counts.changedPages)
+        {
             Unsupported("PDF reading palette does not reach a stable repeat conversion.");
+        }
     } catch (Problem const& problem) {
         if (problem.code == 5) throw;
         Unsupported("PDF reading palette does not reach a stable repeat conversion.");

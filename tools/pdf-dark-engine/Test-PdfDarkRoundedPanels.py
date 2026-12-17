@@ -135,7 +135,8 @@ for case in ('rounded', 'pill', 'nested', 'border', 'combined-border', 'badge', 
              'joined-text', 'different-text-overlay', 'near-color-text-overlay'):
     source = fixture(case)
     (scratch / f'{case}-source.pdf').write_bytes(source)
-    positive = case in ('rounded', 'pill', 'nested', 'border', 'combined-border', 'badge', 'crossing', 'crossing-border', 'joined-text')
+    positive = case in ('rounded', 'pill', 'nested', 'border', 'combined-border', 'badge',
+                        'crossing', 'crossing-border', 'crossing-thick-border', 'joined-text')
     code, facts, output = invoke(source, '--convert')
     if not positive:
         assert code == 3 and not output, (case, code, facts)
@@ -162,7 +163,7 @@ for case in ('rounded', 'pill', 'nested', 'border', 'combined-border', 'badge', 
         ink = after[0].get_texttrace()[0]['color']
         assert (luminance(ink) + .05) / (luminance([v / 255 for v in background]) + .05) >= 4.5
     assert max(s['color'][0] for s in after[0].get_texttrace()) > .8
-    if case == 'crossing-border':
+    if case in ('crossing-border', 'crossing-thick-border'):
         strokes = [p['color'] for p in after[0].get_drawings() if 's' in p['type']]
         assert len(strokes) == 1 and max(strokes[0]) < .2, 'Crossed matching border must remain background'
     (scratch / f'{case}-dark.pdf').write_bytes(output)

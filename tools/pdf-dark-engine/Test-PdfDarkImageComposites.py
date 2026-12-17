@@ -167,11 +167,11 @@ def image_and_text_facts(data):
         return trace, pixmap
 
 
-positives = ("soft-mask",)
+positives = ("soft-mask", "masked-prior-partial")
 unchanged_general = ("single", "transformed-paper", "rectangular-clip",
                      "second-connected-image", "lossless-connected-image")
 safe_general = (*unchanged_general, "prior-uncovered-paint", "nonwhite-paper", "curved-clip", "reused-image")
-negatives = ("masked-prior-partial", "fractional-label")
+negatives = ("fractional-label",)
 results = []
 for case in (*positives, *safe_general, *negatives):
     source = fixture(case)

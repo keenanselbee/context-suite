@@ -4,6 +4,84 @@ PDF Dark Palette Support for Lecture Documents
 Evidence paths under `.codex-temp` are local-only review records; they are not
 included in the public checkout.
 
+COSC 310 Lectures 10-14, 2026-11-05
+---------------------------------
+
+This source follow-up targets the five supplied Software Design, Design Patterns
+and Testing Fundamentals PDFs: 50, 44, 38, 15 and 60 pages respectively (207 total).
+The initial source-only checkpoint did not change the installed application or
+reserve a release version; the separately authorized installation is recorded below.
+
+Status: source implementation and local verification complete. All five documents
+pass conversion, independent structural checks and repeat-conversion validation.
+The 207 rendered pages were reviewed, including the final changed-page comparison.
+The selected source and engine pass 69 native regression suites, 151 public/worker
+checks (including the five supplied documents), and 15 packaging checks. Repository
+and production-source checks passed locally. This checkpoint did not include remote
+CI or installation.
+
+The implementation distinguishes measured empty glyphs from unknown bounds,
+handles identical nested code backgrounds, and checks visible intersections of
+covered borders. Round/bevel stroke bounds retain their actual cap/join extent.
+Opaque diagram covers retain all admitted operator footprints; disconnected or
+crossing paint cannot inherit that proof. Flat transparent colored callouts keep
+their image and mask samples. Previously converted masked diagrams can retain
+their pixels only when the actual rewrite leaves their earlier backdrop intact.
+
+When normal recoloring cannot preserve local contrast, a bounded original-color
+diagram or table scene can remain on its original light background. This includes
+lower-margin labels crossing table cells and annotations that prevent safe
+text-only contrast adjustment.
+All connected paint is retained, including earlier marks; unknown, fractional,
+nonvector or oversized scenes still require an independent proof or refuse.
+Generated backings must reach a stable serialized repeat plan. Existing backing
+reuse checks actual source geometry against its fixed boundary, without rounding
+that boundary outward again. Local image guards also protect faint white labels
+on colored panels from further contrast loss.
+Matching paper-colored cover borders follow their fill's background role, so
+white image erasers do not acquire bright outlines. Colored text fully contained
+in a proved opaque panel can use the stable brighter ink tone when the normal
+palette would lose contrast. Unknown, crossing or intervening paint prevents
+that adaptation; source colors with hidden text are not made visible by it.
+Unresolved panel contrast must be covered by a proved original-color vector or
+image composite before publication. The final check runs after image planning,
+so already retained image annotations do not get mistaken for pending recoloring.
+Closed smooth cubic strokes use eight subcurve control hulls per cubic, with
+the existing stroke padding and conservative floating-point allowance. This
+distinguishes the clear inside of an annotation ellipse from its actual ink
+without changing the source path or increasing resource ceilings.
+
+Local-only evidence is under `.codex-temp/dark-lectures-20261105-a19c`; the
+receipt there identifies the selected engine, originals, rendered review,
+worker checks and retained build inputs. Independently authored regression
+fixtures live in `tools/pdf-dark-engine`; no customer PDF enters public source.
+The existing limits on active documents, ambiguous compositing, source recovery
+and resource use remain in force. Retained panels may stay light; this is bounded
+support for the supplied documents, not universal PDF or accessibility fidelity.
+
+Local Installation, 2026-11-06
+-----------------------------
+
+Version 1.6.3 was built from the current working source with recorded file hashes,
+using the same tested PDF dark-mode engine and all existing selected engine
+families. This is a local payload, not a clean committed-source release archive.
+The exact production payload passed 4,978 foundation contracts, shell host checks,
+151 PDF public/worker checks including all five supplied documents, and 15 PDF
+packaging checks before installation.
+
+The authorized local upgrade replaced 1.5.5. All three installed Explorer identity
+packages report 1.6.3.0; their COM classes activate and taskbar resources resolve.
+Installed files match the reserved inventory, and settings and legacy access files
+remain unchanged. The prior payload and registration files remain available for
+rollback. Fourteen additional PDF workflow checks passed against the installed
+worker. Original lecture PDFs are unchanged. No signing, remote CI, publication,
+or clean-machine installer lifecycle acceptance is implied.
+
+Local-only receipts, build inputs, source hashes, verification logs, and rollback
+location are under `.codex-temp/install-dark-20261106-e9d16f09`. The reserved
+production stage is `artifacts/production-staging/09f98a94452247dc91518182681287d1`.
+
+
 Broader PDF Compatibility, 2026-10-20
 ------------------------------------
 

@@ -8,6 +8,13 @@ notices are available in Settings. [Project status](../README.md#project-status)
 owns current source, candidate, and installed state. Dated evidence below records
 its original checkpoint; legacy access checks are historical, not current requirements.
 
+The 2026-11-05 source follow-up supports nested code backgrounds, measured empty
+glyphs, covered borders, and bounded original-color diagram/table composites.
+Transparent colored callouts and previously converted masked diagrams retain
+their source pixels when their local background is proved safe. Difficult panels
+may remain light. The [lecture support record](pdf-dark-lecture-support-goal.md)
+separates source verification from packaging and installation.
+
 The 2026-10-20 `pdf-dark-9` [compatibility extension](pdf-dark-lecture-support-goal.md)
 adds bounded passive form shells and navigation, validated RGB ICC paint, gray
 images, graphics-state line styles and nested resource handling. Both inspection

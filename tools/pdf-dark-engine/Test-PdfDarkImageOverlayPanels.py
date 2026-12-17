@@ -158,7 +158,7 @@ def geometry(data, panel):
 
 cases = ('inside-panel', 'edge-panel', 'uncovered-text', 'translucent-panel',
          'prior-conflict', 'unknown-clip', 'shared-invalid')
-positive = {'inside-panel', 'edge-panel', 'uncovered-text', 'shared-invalid'}
+positive = {'inside-panel', 'edge-panel', 'uncovered-text', 'shared-invalid', 'prior-conflict'}
 # Preserve every authored source before any engine invocation.
 sources = {case: fixture(case) for case in cases}
 for case, (source, _) in sources.items():
@@ -236,11 +236,13 @@ for case, (source, panel) in sources.items():
                         'outsidePaperDark': True, 'repeatNoOp': True})
         print('PASS', case, 'safe split placements and repeat')
         continue
-    if case == 'uncovered-text':
+    if case in ('uncovered-text', 'prior-conflict'):
         # The title crosses the panel, so the bounded original-color image,
-        # panel and title are kept together on a local white backing.
+        # panel and title are kept together on a local white backing. Earlier
+        # paint exposed through the image's mask belongs to that same composite.
+        right = 126 if case == 'prior-conflict' else 141
         assert all(source_pix.pixel(x, y) == output_pix.pixel(x, y)
-                   for y in range(24, 106) for x in range(24, 141)), case
+                   for y in range(24, 106) for x in range(24, right)), case
         assert max(output_pix.pixel(5, 5)) < 60, case
         content = PdfReader(io.BytesIO(output)).pages[0].get_contents().get_data()
         assert b'/Artifact BMC' in content, case

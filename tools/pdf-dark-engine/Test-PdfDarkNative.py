@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import io
 import json
+import math
 import pathlib
 import struct
 import subprocess
@@ -338,17 +339,38 @@ for mode in ("--inspect", "--convert"):
 print("PASS transparent original-composite samples, pixels, geometry and repeat")
 
 
-def unsafe_transparent_photo(canvas):
+def prior_paint_transparent_photo(canvas):
     canvas.setFillColorRGB(.8, .1, .1)
     canvas.rect(15, 255, 8, 15, fill=1, stroke=0)
     canvas.setFillColorRGB(0, 0, 0)
     transparent_photo(canvas)
 
 
+prior_source = make_pdf(prior_paint_transparent_photo)
+prior_output = check_positive("transparent-photo-with-prior-paint-composite", prior_source, 1, 0, 0)
+assert original_composite_facts(prior_source) == original_composite_facts(prior_output), \
+    "Transparent prior-paint composite changed samples, colors, or geometry"
+with pymupdf.open(stream=prior_source, filetype="pdf") as original, \
+        pymupdf.open(stream=prior_output, filetype="pdf") as converted:
+    def paths(page):
+        return [(path["type"], path["items"], path["width"]) for path in page.get_drawings()]
+    remaining = iter(paths(converted[0]))
+    assert all(any(candidate == path for candidate in remaining) for path in paths(original[0]))
+    backing = [path["rect"] for path in converted[0].get_drawings()
+               if path["type"] == "f" and path["fill"] and min(path["fill"]) > .7]
+    assert len(backing) == 1 and backing[0].get_area() < 420 * 300 * .8, backing
+    assert max(converted[0].get_pixmap(alpha=False).pixel(5, 5)) < 60
+before = render_on_opaque_white(prior_source)
+after = render_on_opaque_white(prior_output)
+rect = backing[0]
+assert all(before.pixel(x, y) == after.pixel(x, y)
+           for y in range(math.ceil(rect.y0), math.floor(rect.y1))
+           for x in range(math.ceil(rect.x0), math.floor(rect.x1))), \
+    "Transparent composite backing erased or changed earlier paint"
 for mode in ("--inspect", "--convert"):
-    code, reason, empty = invoke(make_pdf(unsafe_transparent_photo), mode)
-    assert code == 3 and not empty, (mode, code, reason)
-print("PASS transparent image with unrelated prior paint refused")
+    code, repeated, empty = invoke(prior_output, mode)
+    assert code == 0 and repeated["changedPages"] == 0 and not empty, (mode, code, repeated)
+print("PASS transparent image with prior paint exact composite and repeat")
 
 code, reason, _ = invoke(b"not pdf", "--inspect")
 assert code == 4 and "not a PDF" in reason, (code, reason)

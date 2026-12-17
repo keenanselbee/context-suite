@@ -165,6 +165,33 @@ for case in ('uniform', 'edge', 'clip', 'tagged', 'mirrored', 'unknown-paper', '
         (root / f'{case}-dark.pdf').write_bytes(output)
         after.save(root / f'{case}-dark.png')
         results.append(dict(case=case, exactImageAppearance=True, repeatNoOp=True))
+    elif case in ('prior-paint', 'support-crossing', 'support-faint', 'support-interpolated'):
+        # Ambiguous mask support can retain the complete original composite,
+        # including earlier marks, instead of inserting a destructive backing.
+        assert code == 0 and output, (case, code, facts)
+        assert samples(source) == samples(output), case
+        with pymupdf.open(stream=source) as original, pymupdf.open(stream=output) as converted:
+            def paths(page):
+                return [(entry['type'], entry['items'], entry['width']) for entry in page.get_drawings()]
+            remaining = iter(paths(converted[0]))
+            assert all(any(candidate == path for candidate in remaining) for path in paths(original[0])), case
+            def placements(page):
+                return [(entry['bbox'], entry['transform'], entry['width'], entry['height'])
+                        for entry in page.get_image_info()]
+            assert placements(original[0]) == placements(converted[0]), case
+            before = original[0].get_pixmap(matrix=pymupdf.Matrix(2, 2))
+            after = converted[0].get_pixmap(matrix=pymupdf.Matrix(2, 2))
+            assert all(before.pixel(x, y) == after.pixel(x, y)
+                       for y in range(58, 182) for x in range(58, 222)), case
+            assert max(after.pixel(10, 10)) < 60, case
+            after.save(root / f'{case}-dark.png')
+        assert b'/Artifact BMC' in PdfReader(io.BytesIO(output)).pages[0].get_contents().get_data(), case
+        for mode in ('--inspect', '--convert'):
+            repeat_code, repeated, duplicate = invoke(output, mode)
+            assert repeat_code == 0 and not duplicate and repeated['changedPages'] == 0, (case, mode, repeated)
+        (root / f'{case}-dark.pdf').write_bytes(output)
+        results.append(dict(case=case, exactCompositePixels=True, imageAndMaskSamplesPreserved=True,
+                            pathsAndPlacementsPreserved=True, outsidePaperDark=True, repeatNoOp=True))
     else:
         assert code == 3 and not output, (case, code, facts)
         results.append(dict(case=case, refused=True))

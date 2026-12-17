@@ -10,7 +10,7 @@ namespace ContextSuite.Private.Pdf;
 public sealed class PdfDarkAdapter : IDisposable
 {
     // Updated only after native source, admission policy and fixtures are reviewed.
-    private const string HostHash = "11E24AA7BE995A33903B24621514C1DB71B954C1A8341E0F6091C1A99A813E9C";
+    private const string HostHash = "4D1C6766B187843F1FB20F70C730DC75CA616F18C0EA9A948F55DFF811D774EF";
     private readonly string _executable, _workingDirectory;
     private readonly List<FileStream> _leases = [];
     private bool _disposed;

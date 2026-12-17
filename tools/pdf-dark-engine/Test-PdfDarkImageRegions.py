@@ -196,11 +196,11 @@ positives = ("columns-basic", "columns-nearopaque-basic",
              "columns-text-contained", "columns-mirrored", "rows-clipped",
              "columns-prior-opaque-vector", "columns-prior-opaque-wide-vector",
              "rows-clipped-prior-opaque-vector")
-negatives = ("columns-bridge", "columns-interpolated-mask",
+negatives = ()
+fallbacks = ("columns-crossing-text", "columns-unsafe-reuse", "rows-prior-image-gap",
+             "columns-later-overlap-vector", "columns-bridge", "columns-interpolated-mask",
              "columns-prior-nearopaque-vector", "columns-prior-edge-vector",
              "columns-prior-outside-bounds-vector")
-fallbacks = ("columns-crossing-text", "columns-unsafe-reuse", "rows-prior-image-gap",
-             "columns-later-overlap-vector")
 results = []
 for case in (*positives, *fallbacks, *negatives):
     source = fixture(case)
@@ -219,8 +219,9 @@ for case in (*positives, *fallbacks, *negatives):
             original.save(scratch / f"{case}-source.png")
             dark.save(scratch / f"{case}-dark.png")
             bottom = 150 if case == "columns-unsafe-reuse" else 110
+            left = 16 if case == "columns-prior-outside-bounds-vector" else 20
             exact = all(original.pixel(x, y) == dark.pixel(x, y)
-                        for y in range(50, bottom) for x in range(20, 220))
+                        for y in range(50, bottom) for x in range(left, 220))
             content = PdfReader(io.BytesIO(output)).pages[0].get_contents().get_data()
             with pymupdf.open(stream=source, filetype="pdf") as before:
                 source_text = before[0].get_texttrace()

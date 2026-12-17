@@ -1,6 +1,19 @@
 Context Suite Changelog
 =======================
 
+1.6.3 - Support software design and testing lecture PDFs, 2026-11-06
+-------------------------------------------------------------------
+
+- Preserve readable code, transparent callouts, and annotated tables in PDF
+  dark-mode copies, retaining bounded light panels where recoloring is unsafe.
+- Handle nested backgrounds and covered borders while preserving original
+  glyphs, paths, image samples, masks, and stable repeat conversion.
+- Verify all five supplied lecture PDFs (207 pages), 69 native suites, 151
+  public/worker checks, and 15 packaging checks. Preserve source documents.
+- Include the free application from 1.6.2; retain existing settings and legacy
+  access records during the authorized local upgrade.
+
+
 1.6.2 - Make Context Suite free, 2026-10-30
 ------------------------------------------
 

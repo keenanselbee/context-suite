@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import io
 import json
+import math
 import pathlib
 import struct
 import subprocess
@@ -204,7 +205,52 @@ for kind in ("jpeg-vectors", "indexed-calrgb-text"):
         code, facts, output = invoke(source, "--convert")
         assert inspect_code == code and (code != 0 or inspection == facts and not empty), \
             (case, inspect_code, inspection, code, facts)
-        if variant not in ("safe", "clipped-prior-white-fill", "local-white-earlier-stroke",
+        if variant in ("prior-unrelated-paint", "clipped-prior-surviving-paint",
+                       "local-white-disjoint-stroke", "local-white-overhang-earlier-mark"):
+            assert code == 0 and output, (case, code, facts)
+            assert image_facts(source) == image_facts(output), (case, "Retained image changed")
+            with pymupdf.open(stream=source, filetype="pdf") as before, \
+                    pymupdf.open(stream=output, filetype="pdf") as after:
+                def glyphs(page):
+                    return [(span["font"], span["size"], char) for span in page.get_texttrace()
+                            for char in span["chars"]]
+                assert glyphs(before[0]) == glyphs(after[0]), (case, "Glyph geometry changed")
+                def path_key(path):
+                    return path["type"], path["items"], path["width"], path["stroke_opacity"]
+                remaining = iter(after[0].get_drawings())
+                added = []
+                for original_path in before[0].get_drawings():
+                    for candidate in remaining:
+                        if path_key(candidate) == path_key(original_path):
+                            break
+                        added.append(candidate)
+                    else:
+                        raise AssertionError((case, "Original vector path changed"))
+                added.extend(remaining)
+                backing = [path["rect"] for path in added
+                           if path["type"] == "f" and path["fill"] and min(path["fill"]) >= .7]
+                assert len(backing) == 1, (case, "Expected one bounded composite backing", backing)
+                original = before[0].get_pixmap(matrix=pymupdf.Matrix(2, 2), alpha=False)
+                dark = after[0].get_pixmap(matrix=pymupdf.Matrix(2, 2), alpha=False)
+                rect = backing[0]
+                assert rect.get_area() <= 360 * 240 * .8, (case, rect)
+                assert all(original.pixel(x, y) == dark.pixel(x, y)
+                           for y in range(max(0, math.ceil(rect.y0 * 2)),
+                                          min(original.height, math.floor(rect.y1 * 2)))
+                           for x in range(max(0, math.ceil(rect.x0 * 2)),
+                                          min(original.width, math.floor(rect.x1 * 2)))), \
+                    (case, "Earlier marks or annotations changed inside the composite")
+                assert max(dark.pixel(10, 10)) < 60, (case, "Unrelated paper stayed light")
+                original.save(scratch / f"{case}-source.png")
+                dark.save(scratch / f"{case}-dark.png")
+            for mode in ("--inspect", "--convert"):
+                repeat_code, repeated, duplicate = invoke(output, mode)
+                assert repeat_code == 0 and repeated["changedPages"] == 0 and not duplicate, (case, mode, repeated)
+            (scratch / f"{case}-dark.pdf").write_bytes(output)
+            details = {"converted": True, "completeCompositePixelsExact": True,
+                       "imageAndGlyphsPreserved": True, "originalPathsPreserved": True,
+                       "outsidePaperDark": True, "repeatNoOp": True}
+        elif variant not in ("safe", "clipped-prior-white-fill", "local-white-earlier-stroke",
                            "local-white-overhang"):
             assert code in (3, 4, 5) and not output, (case, code, facts)
             details = {"refused": True, "reason": facts}

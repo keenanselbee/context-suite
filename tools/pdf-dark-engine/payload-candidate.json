@@ -2,12 +2,12 @@
   "schema": 1,
   "host": {
     "path": "bin/Release/ContextSuite.PdfDark.exe",
-    "bytes": 808960,
-    "sha256": "11E24AA7BE995A33903B24621514C1DB71B954C1A8341E0F6091C1A99A813E9C",
+    "bytes": 846336,
+    "sha256": "4D1C6766B187843F1FB20F70C730DC75CA616F18C0EA9A948F55DFF811D774EF",
     "sources": [
       {
         "path": "src/ContextSuite.PdfDark.Native/PdfDark.cpp",
-        "sha256": "6602173B1724213A7844829DBEF4262B5D725CA7D0269F60DE3B3A8DC512A919"
+        "sha256": "D4A35BD19A4415D185551620241214CD13FB622500958BEF4658BCD2617DED8E"
       },
       {
         "path": "src/ContextSuite.PdfDark.Native/CMakeLists.txt",
@@ -15,7 +15,7 @@
       },
       {
         "path": "src/ContextSuite.PdfDark.Native/PdfDarkImagePolicy.h",
-        "sha256": "84C13F76F7D010A29F5E51A568B9666AE77F856402B0B666FFD9733ABEF86A72"
+        "sha256": "E1B2C08B5A28A6C25D1E71D5D0BF48D1897D05C77AEEB7CB0EBDC08298E9FE13"
       },
       {
         "path": "src/ContextSuite.PdfDark.Native/PdfDarkDiagramPolicy.h",

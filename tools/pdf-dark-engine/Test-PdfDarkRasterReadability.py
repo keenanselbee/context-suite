@@ -143,9 +143,21 @@ def panel_with_sparse_link():
     return image, glyph
 
 
-def pdf(image):
+def white_on_teal_diagram():
+    image, _ = diagram()
+    draw = ImageDraw.Draw(image)
+    for x, y in ((36, 42), (354, 42), (36, 248), (354, 248)):
+        draw.text((x + 13, y + 80), "input -> output", font=font(17), fill=(24, 30, 35))
+    draw.ellipse((240, 148, 400, 244), fill=(131, 167, 175), outline=(0, 0, 0), width=3)
+    glyph = Image.new("L", image.size, 0)
+    draw.text((270, 168), "API", font=font(45), fill=(255, 255, 255))
+    ImageDraw.Draw(glyph).text((270, 168), "API", font=font(45), fill=255)
+    return image, glyph
+
+
+def pdf(image, quality=84):
     encoded = io.BytesIO()
-    image.save(encoded, format="JPEG", quality=84, subsampling=0)
+    image.save(encoded, format="JPEG", quality=quality, subsampling=0)
     stream = io.BytesIO()
     canvas = Canvas(stream, pagesize=(480, 340), pageCompression=1)
     canvas.drawString(20, 318, "Raster readability fixture")
@@ -234,7 +246,7 @@ def tile_counts(before, after):
 
 
 def inspect_case(name, image, glyph):
-    source = pdf(image)
+    source = pdf(image, quality=95 if name == "low-contrast-white-on-teal-diagram" else 84)
     inspected, no_pdf = invoke(source, "--inspect")
     facts, converted = invoke(source, "--convert")
     assert inspected == facts and not no_pdf and converted
@@ -249,6 +261,25 @@ def inspect_case(name, image, glyph):
     metrics["encodedImageUnchanged"] = encoded_before == encoded_after
     metrics["decodedPixelsUnchanged"] = np.array_equal(before, after)
     metrics["imageRect"] = rect_before
+    if name == "low-contrast-white-on-teal-diagram":
+        assert glyph is not None
+        known_cores = (np.asarray(glyph) >= 250) & (before.min(axis=2) >= 230)
+        assert int(known_cores.sum()) >= 300
+        source_panel = np.array((131, 167, 175), dtype=np.int16)
+        panel = ((np.abs(before.astype(np.int16) - source_panel).max(axis=2) <= 8) &
+                 (np.indices(before_l.shape)[0] >= 150) &
+                 (np.indices(before_l.shape)[0] <= 242) &
+                 (np.indices(before_l.shape)[1] >= 242) &
+                 (np.indices(before_l.shape)[1] <= 398))
+        assert int(panel.sum()) >= 5000
+        source_fill, target_fill = float(np.median(before_l[panel])), float(np.median(after_l[panel]))
+        source_ratios = ratio(before_l[known_cores], source_fill)
+        target_ratios = ratio(after_l[known_cores], target_fill)
+        metrics.update({"glyphCores": int(known_cores.sum()),
+                        "sourceLabelMedianContrast": round(float(np.median(source_ratios)), 3),
+                        "outputLabelMedianContrast": round(float(np.median(target_ratios)), 3),
+                        "labelRetainedContrastShare": round(float(np.mean(target_ratios >= source_ratios * .8)), 4)})
+        assert 1.5 <= metrics["sourceLabelMedianContrast"] < 3
     if name == "white-on-green-ui":
         assert glyph is not None
         known_cores = (np.asarray(glyph) >= 250) & (before.min(axis=2) >= 230)
@@ -328,7 +359,12 @@ def inspect_case(name, image, glyph):
                 mask.save(scratch / f"{name}-{label}-authored-glyph-mask.png")
         else:
             glyph.save(scratch / f"{name}-authored-glyph-mask.png")
-    if name == "pale-blue-jpeg-badges":
+    if name == "low-contrast-white-on-teal-diagram":
+        # Keeping the original image is a valid readable result. A recolored
+        # result must preserve the authored label's modest original contrast;
+        # renderer success and a target below3 do not establish readability.
+        passed = metrics["labelRetainedContrastShare"] >= .95
+    elif name == "pale-blue-jpeg-badges":
         passed = (metrics["paleInventedTilesAt24"] == 0 and
                   all(item["readableShareAt3"] >= .95 and item["blueHueShare"] >= .95
                       for item in metrics["badgeReadability"].values()) and
@@ -352,6 +388,7 @@ def inspect_case(name, image, glyph):
 
 results = [inspect_case("pale-blue-jpeg-badges", *blue_badges()),
            inspect_case("white-on-green-ui", *green_lettering()),
+           inspect_case("low-contrast-white-on-teal-diagram", *white_on_teal_diagram()),
            inspect_case("colored-panels-control", *diagram()),
            inspect_case("line-art-control", *line_art()),
            inspect_case("colored-panels-sparse-link-control", *panel_with_sparse_link())]

@@ -49,7 +49,8 @@ CASES = ('labeled-rounded', 'labeled-rectangle', 'paper-only-labeled',
          'future-hidden-without-prior', 'future-near-palette-without-prior',
          'future-paper-hidden-without-prior', 'future-prior-stripe-hidden')
 POSITIVES = {'labeled-rounded', 'labeled-rectangle', 'paper-only-labeled',
-             'paper-prior-outline-labeled', 'prior-palette-readable'}
+             'paper-prior-outline-labeled', 'paper-prior-thick-outline',
+             'future-thick-outline', 'prior-palette-readable'}
 
 
 def panel(c, y, case, *, fill, stroke):

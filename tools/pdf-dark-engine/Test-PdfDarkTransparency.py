@@ -153,11 +153,35 @@ refusal("new-internal-dark-hole", hole)
 overlap = annotation.copy()
 ImageDraw.Draw(overlap).line((155, 90, 175, 90), fill=(20, 50, 100, 255), width=2)
 overlap_source = fixture(overlap, underlay=True)
+inspect_code, inspection, empty = invoke(overlap_source, "--inspect")
+code, facts, output = invoke(overlap_source, "--convert")
+assert inspect_code == code == 0 and inspection == facts and not empty and output, (inspection, facts)
+assert image_data(overlap_source) == image_data(output), "Overlapping annotation samples changed"
+with pymupdf.open(stream=overlap_source, filetype="pdf") as original, \
+        pymupdf.open(stream=output, filetype="pdf") as converted:
+    def glyphs(page):
+        return [(span["font"], span["size"], char) for span in page.get_texttrace() for char in span["chars"]]
+    assert glyphs(original[0]) == glyphs(converted[0]), "Text geometry changed"
+    def paths(page):
+        return [(path["type"], path["items"], path["width"]) for path in page.get_drawings()]
+    remaining = iter(paths(converted[0]))
+    assert all(any(candidate == path for candidate in remaining) for path in paths(original[0]))
+    before = original[0].get_pixmap(matrix=pymupdf.Matrix(2, 2), alpha=False)
+    after = converted[0].get_pixmap(matrix=pymupdf.Matrix(2, 2), alpha=False)
+    assert all(before.pixel(x, y) == after.pixel(x, y)
+               for y in range(118, 504) for x in range(58, 782)), \
+        "Original stroke/annotation composite changed appearance"
+    assert max(after.pixel(10, 10)) < 60, "Unrelated paper stayed light"
+    after.save(root / "overlapping-annotation-dark.png")
+assert PdfReader(io.BytesIO(output)).pages[0].get_contents().get_data().count(b'/Artifact BMC') == 1
 for mode in ("--inspect", "--convert"):
-    code, reason, output = invoke(overlap_source, mode)
-    assert code == 3 and not output, ("overlapping-annotation", mode, code, reason)
-results.append(dict(name="overlapping-annotation", passed=True, refused=True))
-print("PASS overlapping-annotation refused")
+    repeat_code, repeated, duplicate = invoke(output, mode)
+    assert repeat_code == 0 and repeated["changedPages"] == 0 and not duplicate, (mode, repeated)
+(root / "overlapping-annotation-source.pdf").write_bytes(overlap_source)
+(root / "overlapping-annotation-dark.pdf").write_bytes(output)
+results.append(dict(name="overlapping-annotation", passed=True, exactCompositePixels=True,
+                    originalSamplesAndGeometryPreserved=True, repeatNoOp=True))
+print("PASS overlapping-annotation preserved composite")
 
 (root / "report.json").write_text(json.dumps(dict(
     engineSha256=hashlib.sha256(engine.read_bytes()).hexdigest().upper(),

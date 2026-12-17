@@ -56,6 +56,26 @@ is historical; the dated follow-ups record later development and installation.
 Verification
 ------------
 
+The 2026-11-05 lecture follow-up adds `Test-PdfDarkNestedCodePanels.py`,
+`Test-PdfDarkCoveredBorders.py`, `Test-PdfDarkOpaqueOverlays.py`,
+`Test-PdfDarkFooterComposite.py`, `Test-PdfDarkMaskedColorPanels.py`, and
+`Test-PdfDarkStableImageBackdrops.py`. Each accepts `--engine` and a fresh
+repository-local `--scratch`. Authored positives check exact local image pixels,
+glyph/path geometry, masks and repeat no-ops; crossing, fractional, clipped,
+disconnected and ambiguous controls retain their preservation checks or refuse.
+The footer suite includes a scaled/flipped transform whose serialized inverse
+previously caused its own generated backing to grow on repeat conversion.
+`Test-PdfDarkPaperPanelOutlines.py` checks matching cover borders without
+inventing a frame; contained labels, distinct frames and crossing overlays
+exercise the boundary. `Test-PdfDarkRasterReadability.py` also protects faint
+white lettering on colored diagrams, using an independently authored JPEG that
+previously lost contrast.
+`Test-PdfDarkPanelText.py` checks hue-preserving text contrast on proved opaque
+panels, actual glyph bounds, crossing/unknown paint controls and repeat no-ops.
+Closed smooth cubic strokes use bounded subdivision of their control hulls for
+inspection only; the original PDF paths remain unchanged. Enclosing ellipses
+and actual stroke/glyph collisions exercise both sides of that proof.
+
 `Test-PdfDarkPassive.py` checks empty form shells, passive opening destinations,
 relative links, exact retention and active-content refusals.
 `Test-PdfDarkArtifactParents.py` covers bounded detached presentation artifacts
