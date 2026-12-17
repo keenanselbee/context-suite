@@ -7,6 +7,48 @@ param([ValidateSet('Debug', 'Release')][string] $Configuration = 'Debug', [switc
     [string] $SvgBuildDirectory, [string] $SvgCargoHome, [string] $PdfDarkBuildDirectory)
 
 $ErrorActionPreference = 'Stop'
+
+function Assert-ManagedStagingDirectory {
+    param([string] $Path, [switch] $AllowMissing)
+
+    $fullPath = [IO.Path]::GetFullPath($Path)
+    $current = [IO.Path]::GetPathRoot($fullPath)
+    foreach ($part in $fullPath.Substring($current.Length).Split('\', [StringSplitOptions]::RemoveEmptyEntries)) {
+        $current = Join-Path $current $part
+        try { $item = Get-Item -LiteralPath $current -Force -ErrorAction Stop }
+        catch [Management.Automation.ItemNotFoundException] {
+            if ($AllowMissing) { return }
+            throw
+        }
+        if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Refusing linked or non-directory staging path: $current"
+        }
+    }
+}
+
+function Remove-ManagedStagingIntermediates {
+    param([string] $Repository, [guid] $Id)
+
+    if ($Id -eq [guid]::Empty) { throw 'A staging ID is required for intermediate cleanup.' }
+    $intermediates = Join-Path ([IO.Path]::GetFullPath($Repository)) ('.codex-temp\managed-staging-' + $Id.ToString('N') + '\obj')
+    Assert-ManagedStagingDirectory $intermediates -AllowMissing
+    if (-not (Test-Path -LiteralPath $intermediates)) { return }
+    $pending = [Collections.Generic.Stack[string]]::new()
+    $pending.Push($intermediates)
+    while ($pending.Count) {
+        $directory = $pending.Pop()
+        Assert-ManagedStagingDirectory $directory
+        foreach ($item in Get-ChildItem -LiteralPath $directory -Force) {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "Refusing linked staging intermediate: $($item.FullName)"
+            }
+            if ($item.PSIsContainer) { $pending.Push($item.FullName) }
+        }
+    }
+    Assert-ManagedStagingDirectory $intermediates
+    Remove-Item -LiteralPath $intermediates -Recurse -Force -ErrorAction Stop
+}
+
 $repositoryRoot = Split-Path $PSScriptRoot -Parent
 $productVersion = & (Join-Path $PSScriptRoot 'Test-ProductVersion.ps1')
 if ($VoiceDistributionDirectory -and (-not $AudioDistributionDirectory -or $StagingId -eq [guid]::Empty)) {
@@ -47,10 +89,11 @@ if ($StagingId -ne [guid]::Empty -and (Test-Path -LiteralPath $output)) {
 }
 $managedBuildRoot = if ($StagingId -eq [guid]::Empty) { Join-Path $repositoryRoot 'artifacts\managed' }
     else { Join-Path $repositoryRoot ('.codex-temp\managed-staging-' + $StagingId.ToString('N')) }
-if ($StagingId -ne [guid]::Empty -and (Test-Path -LiteralPath $managedBuildRoot)) {
-    throw 'Candidate managed build directory already exists. Use a new StagingId.'
-}
 if ($StagingId -ne [guid]::Empty) {
+    Assert-ManagedStagingDirectory $managedBuildRoot -AllowMissing
+    if (Test-Path -LiteralPath $managedBuildRoot) {
+        throw 'Candidate managed build directory already exists. Use a new StagingId.'
+    }
     $receipts = Join-Path $repositoryRoot 'artifacts\production-version-receipts'
     New-Item -ItemType Directory -Path $receipts -Force | Out-Null
     $versionReceipt = Join-Path $receipts ($productVersion + '.json')
@@ -73,6 +116,7 @@ if ($StagingId -ne [guid]::Empty) {
     # Reserve before the build; concurrent requests for the same ID cannot both
     # pass the earlier existence check and then overwrite one another's output.
     New-Item -ItemType Directory -Path $output -ErrorAction Stop | Out-Null
+    New-Item -ItemType Directory -Path $managedBuildRoot -ErrorAction Stop | Out-Null
 }
 if ($AudioDistributionDirectory) {
     $audioArguments = @('-B', (Join-Path $PSScriptRoot 'audio-engine\Stage-AudioPayload.py'),
@@ -169,5 +213,8 @@ if ($StagingId -ne [guid]::Empty) {
     $reservation.state = 'verified'
     $reservation.inventorySha256 = (Get-FileHash -LiteralPath (Join-Path $output 'payload-inventory.json')).Hash
     [IO.File]::WriteAllText($versionReceipt, ($reservation | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+    # The verified payload and receipt are independent of the candidate's obj tree.
+    try { Remove-ManagedStagingIntermediates $repositoryRoot $StagingId }
+    catch { Write-Warning "Managed staging intermediates retained at $managedBuildRoot\obj. $($_.Exception.Message)" -WarningAction Continue }
 }
 Write-Output "Built production foundation at $output with curated-engine verification and file inventory. No Explorer packages were installed."
