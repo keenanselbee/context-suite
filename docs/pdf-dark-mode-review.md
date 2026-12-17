@@ -5,7 +5,7 @@ Evidence paths under `.codex-temp` are local-only review records; they are not
 included in the public checkout.
 
 Historical evidence relocation (2026-10-13): paths marked archived below now
-reside under `Z:\Backup\Context Suite\workspace-history\20261013\payload`,
+reside under `Z:\Archive\Software\Context Suite\workspace-history\20261013\payload`,
 using the same repository-relative paths. Follow the
 [workspace recovery instructions](repository-size-reduction-goal.md#uncompressed-workspace-relocation-2026-10-13)
 before rerunning historical checks.

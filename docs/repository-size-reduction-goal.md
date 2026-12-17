@@ -793,7 +793,7 @@ Uncompressed Workspace Relocation, 2026-10-13
 
 The separately authorized cleanup moved 149 selected historical roots containing
 270,555 files and 45,517,860,080 bytes to
-`Z:\Backup\Context Suite\workspace-history\20261013`. The `payload` directory
+`Z:\Archive\Software\Context Suite\workspace-history\20261013`. The `payload` directory
 mirrors repository-relative paths. Files and folders were copied directly;
 pre-existing ZIP/7z archives were relocated unchanged, with no new compression.
 Only manifested source entries were removed, after source/backup SHA-256 and

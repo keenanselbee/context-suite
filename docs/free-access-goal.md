@@ -154,7 +154,7 @@ Retirement Follow-through
 
 On 2026-10-30, the owner authorized the remaining changes and reviewed pushes,
 while reserving remote repository archival for later. The private checkout moved
-intact to local-only Z:\Backup\Context Suite\proprietary: 1,843 file hashes matched
+intact to local-only Z:\Archive\Software\Context Suite\proprietary: 1,843 file hashes matched
 before Git pointer repair, and the existing linked worktree was verified. The
 prior stale worktree registration was preserved. The backup is outside the main
 checkout and its source/package boundaries. The owner chose to leave existing
